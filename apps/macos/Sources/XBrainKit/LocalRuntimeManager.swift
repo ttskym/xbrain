@@ -34,6 +34,8 @@ public struct LocalRuntimePaths: Equatable, Sendable {
     }
 
     public var pgBinDir: URL { runtimeRoot.appendingPathComponent("postgres/bin", isDirectory: true) }
+    public var pgLibDir: URL { runtimeRoot.appendingPathComponent("postgres/lib/postgresql", isDirectory: true) }
+    public var pgShareDir: URL { runtimeRoot.appendingPathComponent("postgres/share/postgresql", isDirectory: true) }
     public var initdb: URL { pgBinDir.appendingPathComponent("initdb") }
     public var pgCtl: URL { pgBinDir.appendingPathComponent("pg_ctl") }
     public var postgres: URL { pgBinDir.appendingPathComponent("postgres") }
@@ -236,6 +238,11 @@ public final class LocalRuntimeManager: @unchecked Sendable {
             let pgVersionFile = paths.pgDataDir.appendingPathComponent("PG_VERSION")
             if !FileManager.default.fileExists(atPath: pgVersionFile.path) {
                 setState(.starting("Initializing PostgreSQL…"))
+                if let entries = try? FileManager.default.contentsOfDirectory(at: paths.pgDataDir, includingPropertiesForKeys: nil) {
+                    for entry in entries {
+                        try? FileManager.default.removeItem(at: entry)
+                    }
+                }
                 let pwFile = paths.runDir.appendingPathComponent(".pgpass_init")
                 try (layout.password + "\n").write(to: pwFile, atomically: true, encoding: .utf8)
                 try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: pwFile.path)
@@ -244,6 +251,7 @@ public final class LocalRuntimeManager: @unchecked Sendable {
                 try runCommandSync(
                     executable: paths.initdb,
                     arguments: [
+                        "-L", paths.pgShareDir.path,
                         "-D", paths.pgDataDir.path,
                         "-U", "xbrain",
                         "--encoding=UTF8",
@@ -259,7 +267,7 @@ public final class LocalRuntimeManager: @unchecked Sendable {
                 arguments: [
                     "-D", paths.pgDataDir.path,
                     "-l", paths.pgLogFile.path,
-                    "-o", "-h 127.0.0.1 -p \(pgPort) -k \(paths.runDir.path)",
+                    "-o", "-h 127.0.0.1 -p \(pgPort) -k '\(paths.runDir.path)' -c dynamic_library_path='\(paths.pgLibDir.path):$libdir' -c extension_control_path='\(paths.pgShareDir.path):$system'",
                     "-w", "start",
                 ]
             )
@@ -331,6 +339,11 @@ public final class LocalRuntimeManager: @unchecked Sendable {
                 environment: env
             )
         }
+        try runCommandSync(
+            executable: paths.psql,
+            arguments: ["-h", "127.0.0.1", "-p", "\(pgPort)", "-U", "xbrain", "-d", "xbrain", "-c", "CREATE EXTENSION IF NOT EXISTS vector;"],
+            environment: env
+        )
     }
 
     private func spawnServerProcess(pgPort: Int, serverPort: Int, databaseURL: String) throws -> Process {

@@ -93,7 +93,7 @@ public final class AppState {
         }
     }
     public var serverCompatibility: ServerCompatibilityStatus {
-        let clientVer = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0-alpha.4"
+        let clientVer = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0-alpha.5"
         return ServerVersionCompatibility.evaluate(
             serverVersion: overview?.serverVersion,
             apiVersion: overview?.apiVersion,
@@ -240,6 +240,11 @@ public final class AppState {
             modeRaw = AppServerMode.local.rawValue
         }
         let channelRaw = defaults.string(forKey: "xb_update_channel") ?? UpdateChannel.alpha.rawValue
+        if defaults.string(forKey: "xb_remote_server_url") == nil,
+           !url.isEmpty,
+           url != "http://127.0.0.1:8765" {
+            defaults.set(url, forKey: "xb_remote_server_url")
+        }
         let token = secretStore.loadSecret(account: "admin_api_token")
 
         self.serverMode = AppServerMode(rawValue: modeRaw) ?? .local
@@ -299,6 +304,9 @@ public final class AppState {
 
     public func switchServerMode(to newMode: AppServerMode) {
         guard newMode != serverMode else { return }
+        if serverMode == .remote && !serverURLString.isEmpty {
+            defaults.set(serverURLString, forKey: "xb_remote_server_url")
+        }
         serverMode = newMode
         if newMode == .remote {
             stopLocalRuntime()

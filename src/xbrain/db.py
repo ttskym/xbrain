@@ -26,7 +26,12 @@ class Database:
 
     @staticmethod
     async def _configure_conn(conn: Any) -> None:
-        await register_vector_async(conn)
+        try:
+            await register_vector_async(conn)
+        except ValueError:
+            await conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
+            await conn.commit()
+            await register_vector_async(conn)
 
     async def open(self) -> None:
         """Open the underlying async connection pool."""

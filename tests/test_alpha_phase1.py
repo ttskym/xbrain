@@ -116,7 +116,6 @@ def test_health_and_overview_expose_version_handshake(tmp_path: Path) -> None:
     h_data = h.json()
     assert h_data["server_version"] == __version__
     assert h_data["api_version"] == API_VERSION
-    assert h_data["server_version"] == "0.1.0-alpha.2"
 
     ov = client.get("/api/v1/admin/overview")
     assert ov.status_code == 200

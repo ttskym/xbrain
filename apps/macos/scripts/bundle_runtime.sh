@@ -66,7 +66,18 @@ mkdir -p "$OUT_DIR/python" "$OUT_DIR/postgres/bin" "$OUT_DIR/postgres/lib" "$OUT
 
 echo "==> Bundling relocatable Python ${PYTHON_VERSION_SHORT}..."
 TMP_DL="$(mktemp -d)"
-trap 'rm -rf "$TMP_DL"' EXIT
+SMOKE_SRV_PID=""
+cleanup_tmp() {
+  if [[ -n "${SMOKE_SRV_PID:-}" ]]; then
+    kill "$SMOKE_SRV_PID" >/dev/null 2>&1 || true
+    wait "$SMOKE_SRV_PID" >/dev/null 2>&1 || true
+  fi
+  if [[ -d "${TMP_DL:-}/pgdata_smoke" && -x "${OUT_DIR:-}/postgres/bin/pg_ctl" ]]; then
+    "$OUT_DIR/postgres/bin/pg_ctl" -D "$TMP_DL/pgdata_smoke" -m immediate stop >/dev/null 2>&1 || true
+  fi
+  rm -rf "$TMP_DL"
+}
+trap cleanup_tmp EXIT
 curl -fsSL "$PYTHON_URL" -o "$TMP_DL/python.tar.gz"
 tar -xzf "$TMP_DL/python.tar.gz" -C "$OUT_DIR/python" --strip-components=1
 
@@ -90,7 +101,7 @@ for bin_name in initdb postgres pg_ctl pg_isready psql pg_dump createdb; do
 done
 
 PG_LIB_SUB="$(find -L "$PG_PREFIX/lib" -maxdepth 1 -type d -name "postgresql*" 2>/dev/null | head -n 1 || true)"
-PG_LIB_DIRNAME="$(basename "${PG_LIB_SUB:-postgresql}")"
+PG_LIB_DIRNAME="postgresql"
 if [[ -n "$PG_LIB_SUB" ]]; then
   cp -R "$PG_LIB_SUB" "$OUT_DIR/postgres/lib/$PG_LIB_DIRNAME"
   rm -rf "$OUT_DIR/postgres/lib/$PG_LIB_DIRNAME/pgxs"
@@ -99,7 +110,7 @@ mkdir -p "$OUT_DIR/postgres/lib/$PG_LIB_DIRNAME"
 cp -f "$VECTOR_SO" "$OUT_DIR/postgres/lib/$PG_LIB_DIRNAME/$(basename "$VECTOR_SO")"
 
 PG_SHARE_SUB="$(find -L "$PG_PREFIX/share" -maxdepth 1 -type d -name "postgresql*" 2>/dev/null | head -n 1 || true)"
-PG_SHARE_DIRNAME="$(basename "${PG_SHARE_SUB:-postgresql}")"
+PG_SHARE_DIRNAME="postgresql"
 if [[ -n "$PG_SHARE_SUB" ]]; then
   cp -R "$PG_SHARE_SUB" "$OUT_DIR/postgres/share/$PG_SHARE_DIRNAME"
 fi
@@ -207,7 +218,60 @@ if missing:
 print("Dylib completeness audit passed: 0 missing/unrelocated dependencies.")
 PYEOF
 
-echo "==> Smoke-testing bundled initdb..."
-"$OUT_DIR/postgres/bin/initdb" -D "$TMP_DL/pgdata_smoke" --auth=trust --no-sync >/dev/null
+echo "==> Smoke-testing bundled initdb, postgres, pgvector & xbrain.server..."
+"$OUT_DIR/postgres/bin/initdb" \
+  -L "$OUT_DIR/postgres/share/postgresql" \
+  -D "$TMP_DL/pgdata_smoke" \
+  -U xbrain \
+  --encoding=UTF8 \
+  --auth=trust \
+  --no-sync >/dev/null
+
+"$OUT_DIR/postgres/bin/pg_ctl" \
+  -D "$TMP_DL/pgdata_smoke" \
+  -l "$TMP_DL/pg.log" \
+  -o "-h 127.0.0.1 -p 15499 -k '$TMP_DL' -c dynamic_library_path='$OUT_DIR/postgres/lib/postgresql:\$libdir' -c extension_control_path='$OUT_DIR/postgres/share/postgresql:\$system'" \
+  -w start
+
+"$OUT_DIR/postgres/bin/psql" -h 127.0.0.1 -p 15499 -U xbrain -d postgres -c "CREATE DATABASE xbrain;" >/dev/null
+"$OUT_DIR/postgres/bin/psql" -h 127.0.0.1 -p 15499 -U xbrain -d xbrain -c "CREATE EXTENSION IF NOT EXISTS vector; CREATE EXTENSION IF NOT EXISTS pg_trgm; CREATE EXTENSION IF NOT EXISTS pgcrypto;" >/dev/null
+
+mkdir -p "$TMP_DL/xbrain_home/data"
+env -u PYTHONPATH -u PYTHONHOME -u VIRTUAL_ENV -u CONDA_PREFIX \
+  XBRAIN_HOME="$TMP_DL/xbrain_home" \
+  DATABASE_URL="postgresql://xbrain@127.0.0.1:15499/xbrain" \
+  SERVER_HOST="127.0.0.1" \
+  SERVER_PORT="18799" \
+  LOCAL_DATA_DIR="$TMP_DL/xbrain_home/data" \
+  "$OUT_DIR/python/bin/python3" -m xbrain.server >"$TMP_DL/server.log" 2>&1 &
+SMOKE_SRV_PID=$!
+
+READY=0
+for _ in $(seq 1 60); do
+  if curl -fsS "http://127.0.0.1:18799/health" >/dev/null 2>&1; then
+    READY=1
+    break
+  fi
+  sleep 0.5
+done
+
+if [[ "$READY" -ne 1 ]]; then
+  echo "Smoke test failed: xbrain.server did not become healthy" >&2
+  echo "--- pg.log ---" >&2
+  cat "$TMP_DL/pg.log" >&2 || true
+  echo "--- server.log ---" >&2
+  cat "$TMP_DL/server.log" >&2 || true
+  exit 1
+fi
+
+curl -fsS "http://127.0.0.1:18799/health" >/dev/null
+curl -fsS "http://127.0.0.1:18799/api/v1/admin/overview" >/dev/null
+curl -fsS "http://127.0.0.1:18799/api/v1/admin/config" >/dev/null
+echo "End-to-end smoke test passed: postgres + pgvector + xbrain.server healthy."
+
+kill "$SMOKE_SRV_PID" >/dev/null 2>&1 || true
+wait "$SMOKE_SRV_PID" >/dev/null 2>&1 || true
+SMOKE_SRV_PID=""
+"$OUT_DIR/postgres/bin/pg_ctl" -D "$TMP_DL/pgdata_smoke" -m fast stop >/dev/null
 
 echo "Bundled runtime ready at: $OUT_DIR"
