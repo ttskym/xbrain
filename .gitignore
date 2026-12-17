@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+data/
+*.egg-info/
+.superpowers/
+apps/macos/.build/
+apps/macos/dist/
+.DS_Store

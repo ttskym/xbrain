@@ -1,0 +1,100 @@
+llm_router:
+  timeout_seconds: 60
+  cny_per_usd: 7.2
+  retry_on:
+    - budget_exceeded
+    - timeout
+    - network_error
+    - http_429
+    - http_400_location
+    - http_5xx
+    - invalid_json
+
+  # Layer 1: Provider pool (configure at least one provider API key in .env or Onboarding)
+  providers:
+    openai:
+      base_url: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      api_key_env: OPENAI_API_KEY
+      proxy: null
+      currency: USD
+      pricing_per_1m:
+        input: 0.40
+        cached_input: 0.10
+        output: 1.60
+
+    deepseek:
+      base_url: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com/v1}
+      api_key_env: DEEPSEEK_API_KEY
+      proxy: null
+      currency: CNY
+      pricing_per_1m:
+        peak:
+          input: 2.0
+          cached_input: 0.5
+          output: 8.0
+        off_peak:
+          input: 1.0
+          cached_input: 0.25
+          output: 4.0
+
+    dashscope:
+      base_url: ${DASHSCOPE_BASE_URL:-https://dashscope.aliyuncs.com/compatible-mode/v1}
+      api_key_env: DASHSCOPE_API_KEY
+      proxy: null
+      extra_body:
+        enable_thinking: false
+      currency: CNY
+      pricing_per_1m:
+        input: 0.0
+        cached_input: 0.0
+        output: 0.0
+
+    gemini:
+      base_url: https://generativelanguage.googleapis.com/v1beta/openai/
+      api_key_env: GEMINI_API_KEY
+      proxy: null
+      extra_body:
+        reasoning_effort: low
+      currency: USD
+      pricing_per_1m:
+        input: 0.10
+        cached_input: 0.025
+        output: 0.40
+
+    openrouter:
+      base_url: ${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
+      api_key_env: OPENROUTER_API_KEY
+      proxy: null
+      currency: USD
+      pricing_per_1m:
+        input: 0.0
+        cached_input: 0.0
+        output: 0.0
+
+    ollama:
+      base_url: ${OLLAMA_BASE_URL:-http://127.0.0.1:11434}/v1
+      api_key_env: OLLAMA_API_KEY
+      proxy: null
+      currency: USD
+      pricing_per_1m:
+        input: 0.0
+        cached_input: 0.0
+        output: 0.0
+
+  # Layer 2: Task routes (primary + cross-provider fallback; overridable via HB_ROUTE_DEFAULT / HB_ROUTE_BULK_INGEST)
+  routes:
+    default:
+      - provider: openai
+        model: ${OPENAI_MODEL:-gpt-4o-mini}
+      - provider: deepseek
+        model: ${DEEPSEEK_MODEL:-deepseek-chat}
+      - provider: dashscope
+        model: ${DASHSCOPE_MODEL:-qwen-plus}
+
+    bulk_ingest:
+      - provider: deepseek
+        model: ${DEEPSEEK_MODEL:-deepseek-chat}
+      - provider: openai
+        model: ${OPENAI_MODEL:-gpt-4o-mini}
+      - provider: dashscope
+        model: ${DASHSCOPE_MODEL:-qwen-turbo}

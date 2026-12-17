@@ -1,0 +1,107 @@
+workspace_policy:
+  public_git_hosts:
+    - github.com
+    - gitlab.com
+    - gitee.com
+    - bitbucket.org
+    - codeberg.org
+  treat_unlisted_git_host_as_work: true
+  rules: []
+
+truth_guard:
+  enabled: true
+  vec_threshold: 0.58
+  trgm_threshold: 0.22
+  max_candidates: 5        # B-R4 (§5.2): 3 -> 5, safe now that truths are small cards
+  create_proposals: true   # B-R4 (§5.3): zero-recall state changes become [新建真值提案]
+
+# B-R4 (§4.3): one key = one facet, small enough to diff and review.
+truth_limits:
+  max_chars: 1200
+  legacy_allowlist: []  # optional explicit keys; oversized truths already in the DB are grandfathered automatically (B-R6 splits them)
+
+# B-R4 (§3.4): blacklist -> whitelist -> gray zone; blacklist always wins.
+artifact_funnel:
+  blacklist_globs: [README.md, TODO.md, CHANGELOG.md, CLAUDE.md, AGENTS.md, "docs/superpowers/plans/**", "tasks/**", "src/**", "apps/**", "packages/**", "node_modules/**"]
+  whitelist_globs: ["docs/superpowers/specs/**", "**/*roadmap*.md", "**/*architecture*.md", "**/*runbook*.md"]
+  min_chars: 600
+  min_headings: 2
+  max_bytes: 65536
+  doc_kind_rules:
+    - { glob: "docs/superpowers/specs/**", kind: spec }
+    - { glob: "**/*roadmap*.md", kind: roadmap }
+    - { glob: "**/*runbook*.md", kind: runbook }
+    - { glob: "**/*architecture*.md", kind: doc }
+
+# B-R3 (spec §4.2): one cosine scale for every channel; nothing below the gate is returned.
+search:
+  min_cosine: 0.62
+  min_cosine_with_lexical_hit: 0.45
+  recency_boost: 0.03
+  recency_half_life_days: 30
+  min_cosine_by_channel:  # B-R6 calibration (eval_router.py search, 10 queries): truths separate at 0.70; docs/L0/memories keep the global gate
+    truth: 0.70
+
+# Registered compatibility exceptions (spec §10 原则二): audit reports expired/undone ones.
+compat_exceptions: []  # B-R6: all exceptions closed; register new ones here with id/kind/violates/reason/expires_after
+
+# P2 C3 sleep consolidation (design 2026-12-05-c3-sleep-consolidation-design.md §10).
+# Values are the pre-calibration starting point; `consolidate_c3.py --dry-run` is how they get tuned.
+consolidation:
+  enabled: true
+  coarse_distance: 0.25          # cosine distance gate for candidate recall (0.08 found nothing: B-R6 already archived < 0.10)
+  min_shared_technical_tokens: 2 # second signal: shared numbers / identifiers / paths
+  allow_same_session: true       # second signal: overlapping source_sessions
+  knn_top_k: 20                  # neighbours per memory via the HNSW index
+  max_lineage: 8                 # originals behind one merged memory before it is flagged needs_decision
+  max_clusters_per_run: 20
+  max_llm_calls_per_run: 20
+  merge_max_chars: 2000
+  min_confidence: 0.7
+  queue_ttl_days: 180
+  full_enqueue_limit: 3000
+  inbox_backlog_limit: 20
+  full_refresh_days: 30
+  daily_at: "04:17"
+  retention:
+    archive_count_warn: 5000
+    archive_age_warn_days: 180
+
+# Unified Memory Domain Model (design 2026-12-11-unified-memory-domain-model-design.md §1.2)
+memory_registry:
+  profile:
+    channel: truth
+    phase: 1
+    enabled: true
+  entities:
+    channel: truth
+    phase: 1
+    enabled: true
+  preferences:
+    channel: truth
+    phase: 1
+    enabled: true
+  resources:
+    channel: doc
+    phase: 1
+    enabled: true
+  session:
+    channel: short_term
+    phase: 1
+    enabled: true
+  cases:
+    channel: memory
+    phase: 1
+    enabled: true
+  patterns:
+    channel: memory
+    phase: 1
+    enabled: true
+  events:
+    channel: memory
+    phase: 2
+    enabled: true
+  skills:
+    channel: local
+    phase: 0
+    enabled: false

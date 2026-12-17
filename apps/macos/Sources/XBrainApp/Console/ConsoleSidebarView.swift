@@ -1,0 +1,280 @@
+import SwiftUI
+import XBrainKit
+
+struct ConsoleSidebarView: View {
+    @Bindable var state: AppState
+    let isRail: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: DesignTokens.Spacing.md) {
+                    navGroup(title: state.t("nav.group.by_entity"), items: ConsoleSection.entityGroup)
+                    navGroup(title: state.t("nav.group.by_type"), items: ConsoleSection.typeGroup)
+                    navGroup(title: state.t("nav.group.triage_ops"), items: ConsoleSection.triageOpsGroup)
+                }
+                .padding(.horizontal, DesignTokens.Spacing.xs)
+                .padding(.top, state.isConsoleFullScreen ? 8 : 34)
+                .padding(.bottom, DesignTokens.Spacing.xs)
+            }
+
+            sidebarUtilityFooter
+            Divider()
+            footerStatus
+        }
+        .frame(width: isRail ? (state.isConsoleFullScreen ? 52 : 76) : 176)
+        .frame(maxHeight: .infinity)
+        .background(.regularMaterial)
+    }
+
+    private func navGroup(title: String, items: [ConsoleSection]) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if !isRail {
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 2)
+            }
+            ForEach(items) { section in
+                navRow(section)
+            }
+        }
+    }
+
+    private func navRow(_ section: ConsoleSection) -> some View {
+        let isSelected = state.selectedSection == section
+        return Button {
+            state.selectedSection = section
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: section.symbol)
+                    .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
+                    .frame(width: 18)
+                    .overlay(alignment: .topTrailing) {
+                        if isRail {
+                            railMicroBadge(for: section)
+                        }
+                    }
+                if !isRail {
+                    Text(section.title(lang: state.language))
+                        .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    badgeView(for: section)
+                }
+            }
+            .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
+            .padding(.horizontal, isRail ? 0 : 10)
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity, alignment: isRail ? .center : .leading)
+            .background(isSelected ? Color.accentColor.opacity(0.14) : Color.clear)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .help(tooltipLabel(for: section))
+    }
+
+    private func tooltipLabel(for section: ConsoleSection) -> String {
+        let base = section.title(lang: state.language)
+        if let cnt = countValue(for: section), cnt > 0 {
+            return "\(base) (\(cnt))"
+        }
+        return base
+    }
+
+    private func countValue(for section: ConsoleSection) -> Int? {
+        switch section {
+        case .explorer: return state.explorerNodeCount > 0 ? state.explorerNodeCount : nil
+        case .documents: return state.overview?.counts.documents
+        case .truths: return state.overview?.counts.truths
+        case .inbox:
+            let a = state.overview?.counts.pendingReviews ?? 0
+            return a + state.pendingMergeProposals
+        case .workingContext: return state.overview?.counts.activeShortTermMemories
+        default: return nil
+        }
+    }
+
+    @ViewBuilder
+    private func railMicroBadge(for section: ConsoleSection) -> some View {
+        if (section == .inbox || section == .workingContext), let cnt = countValue(for: section), cnt > 0 {
+            let color: Color = section == .inbox ? .orange : .teal
+            Text(cnt > 99 ? "99+" : "\(cnt)")
+                .font(.system(size: 9, weight: .bold, design: .rounded).monospacedDigit())
+                .foregroundStyle(.white)
+                .fixedSize()
+                .padding(.horizontal, 4)
+                .padding(.vertical, 1)
+                .background(color)
+                .clipShape(Capsule())
+                .offset(x: 12, y: -7)
+        } else if section == .governance, let c = healthDotColor {
+            Circle().fill(c).frame(width: 6, height: 6).offset(x: 6, y: -4)
+        }
+    }
+
+    @ViewBuilder
+    private func badgeView(for section: ConsoleSection) -> some View {
+        if (section == .explorer || section == .documents || section == .truths), let cnt = countValue(for: section), cnt > 0 {
+            Text("\(cnt)")
+                .font(.caption2.weight(.semibold).monospacedDigit())
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Color.primary.opacity(0.08))
+                .foregroundStyle(.secondary)
+                .clipShape(Capsule())
+        } else if section == .inbox {
+            HStack(spacing: 4) {
+                if let cnt = state.overview?.counts.pendingReviews, cnt > 0 {
+                    capsuleBadge("\(cnt)", color: .orange)
+                }
+                if state.pendingMergeProposals > 0 {
+                    capsuleBadge("\(state.pendingMergeProposals)", color: .purple)
+                }
+            }
+        } else if section == .workingContext, let activeL0 = state.overview?.counts.activeShortTermMemories, activeL0 > 0 {
+            Text("\(activeL0)")
+                .font(.caption2.weight(.semibold).monospacedDigit())
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Color.teal.opacity(0.18))
+                .foregroundStyle(.teal)
+                .clipShape(Capsule())
+        } else if section == .governance, let c = healthDotColor {
+            Circle().fill(c).frame(width: 7, height: 7)
+        }
+    }
+
+    private var sidebarUtilityFooter: some View {
+        Group {
+            if isRail {
+                VStack(spacing: 2) {
+                    Button {
+                        state.onToggleQuickBar?()
+                    } label: {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 13))
+                            .frame(width: 36, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .focusable(false)
+                    .focusEffectDisabled()
+                    .foregroundStyle(.secondary)
+                    .help("\(state.t("nav.command_palette")) (⌘K)")
+
+                    sidebarToggleButton
+                }
+                .frame(maxWidth: .infinity)
+            } else {
+                HStack(spacing: 6) {
+                    Button {
+                        state.onToggleQuickBar?()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "magnifyingglass")
+                                .font(.system(size: 13))
+                                .foregroundStyle(.secondary)
+                            Text("⌘K")
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(.tertiary)
+                        }
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .focusable(false)
+                    .focusEffectDisabled()
+                    .help("\(state.t("nav.command_palette")) (⌘K)")
+
+                    Spacer()
+
+                    sidebarToggleButton
+                }
+            }
+        }
+        .padding(.horizontal, DesignTokens.Spacing.xs)
+        .padding(.bottom, DesignTokens.Spacing.xxs)
+    }
+
+    private var sidebarToggleButton: some View {
+        Button {
+            if state.isFocusMode {
+                state.isFocusMode = false
+            } else {
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    state.isSidebarRail.toggle()
+                }
+            }
+        } label: {
+            Image(systemName: "sidebar.left")
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+                .frame(width: isRail ? 36 : 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .focusable(false)
+        .focusEffectDisabled()
+        .keyboardShortcut("\\", modifiers: .command)
+        .help("\(state.t("nav.toggle_sidebar")) (⌘\\)")
+    }
+
+    private func capsuleBadge(_ text: String, color: Color) -> some View {
+        Text(text)
+            .font(.caption2.weight(.bold).monospacedDigit())
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(color)
+            .foregroundStyle(.white)
+            .clipShape(Capsule())
+    }
+
+    private var footerStatus: some View {
+        HStack(spacing: 8) {
+            Circle()
+                .fill(engineDotColor)
+                .frame(width: 7, height: 7)
+            if !isRail {
+                Text(engineLabel)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer()
+                Text(appVersion)
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.horizontal, isRail ? 0 : 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: isRail ? .center : .leading)
+    }
+
+    private var healthDotColor: Color? {
+        guard let ov = state.overview else { return state.connectionError == nil ? nil : .red }
+        return ov.isSystemHealthy ? nil : .orange
+    }
+
+    private var engineDotColor: Color {
+        if let ov = state.overview {
+            return ov.isSystemHealthy ? .green : .orange
+        }
+        return state.connectionError == nil ? .green : .red
+    }
+
+    private var engineLabel: String {
+        if let ov = state.overview {
+            return state.t(ov.isSystemHealthy ? "sidebar.engine_online" : "sidebar.engine_degraded")
+        }
+        return state.t(state.connectionError == nil ? "sidebar.engine_online" : "sidebar.engine_offline")
+    }
+
+    private var appVersion: String {
+        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.3.1"
+        return "v\(ver)"
+    }
+}

@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Build a self-contained, relocatable macOS arm64 runtime directory:
+#   runtime/python/   (python-build-standalone 3.12 + xbrain + wheels)
+#   runtime/postgres/ (PostgreSQL 16 + pgvector + relocatable dylibs)
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PKG_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+REPO_ROOT="$(cd "$PKG_DIR/../.." && pwd)"
+OUT_DIR="${1:-$PKG_DIR/dist/runtime}"
+
+PYTHON_STANDALONE_TAG="${PYTHON_STANDALONE_TAG:-20241206}"
+PYTHON_VERSION_SHORT="${PYTHON_VERSION_SHORT:-3.12.8}"
+PYTHON_ARCHIVE="cpython-${PYTHON_VERSION_SHORT}+${PYTHON_STANDALONE_TAG}-aarch64-apple-darwin-install_only_stripped.tar.gz"
+PYTHON_URL="https://github.com/astral-sh/python-build-standalone/releases/download/${PYTHON_STANDALONE_TAG}/${PYTHON_ARCHIVE}"
+
+PG_PREFIX="${XBRAIN_PG_PREFIX:-}"
+PGVECTOR_PREFIX=""
+if command -v brew >/dev/null 2>&1; then
+  PGVECTOR_PREFIX="$(brew --prefix pgvector 2>/dev/null || true)"
+fi
+
+VECTOR_SO=""
+if [[ -n "$PG_PREFIX" ]]; then
+  VECTOR_SO="$(find -L "$PG_PREFIX" ${PGVECTOR_PREFIX:+"$PGVECTOR_PREFIX"} \( -name "vector.dylib" -o -name "vector.so" \) 2>/dev/null | head -n 1 || true)"
+elif [[ -n "$PGVECTOR_PREFIX" && -d "$PGVECTOR_PREFIX" ]]; then
+  # Pick the PostgreSQL formula that Homebrew's pgvector bottle was actually built against
+  VECTOR_SO="$(find -L "$PGVECTOR_PREFIX" \( -name "vector.dylib" -o -name "vector.so" \) 2>/dev/null | sort -V | tail -n 1 || true)"
+  if [[ -n "$VECTOR_SO" && -z "$PG_PREFIX" ]]; then
+    PG_FORMULA="$(basename "$(dirname "$VECTOR_SO")")"
+    if command -v brew >/dev/null 2>&1; then
+      PG_PREFIX="$(brew --prefix "$PG_FORMULA" 2>/dev/null || true)"
+    fi
+  fi
+fi
+
+if [[ -z "$PG_PREFIX" ]] && command -v brew >/dev/null 2>&1; then
+  for pg_cand in postgresql@19 postgresql@18 postgresql@17 postgresql@16 postgresql; do
+    CAND_PREFIX="$(brew --prefix "$pg_cand" 2>/dev/null || true)"
+    if [[ -n "$CAND_PREFIX" && -x "$CAND_PREFIX/bin/initdb" ]]; then
+      PG_PREFIX="$CAND_PREFIX"
+      break
+    fi
+  done
+fi
+
+if [[ -z "$PG_PREFIX" || ! -x "$PG_PREFIX/bin/initdb" ]]; then
+  echo "Error: PostgreSQL not found. Install via: brew install pgvector" >&2
+  exit 1
+fi
+
+if [[ -z "$VECTOR_SO" ]]; then
+  VECTOR_SO="$(find -L "$PG_PREFIX" /opt/homebrew/lib /opt/homebrew/opt \( -name "vector.dylib" -o -name "vector.so" \) 2>/dev/null | head -n 1 || true)"
+fi
+
+if [[ -z "$VECTOR_SO" || ! -f "$VECTOR_SO" ]]; then
+  echo "Error: pgvector (vector.dylib/vector.so) not found. Install via: brew install pgvector" >&2
+  exit 1
+fi
+echo "Resolved PG_PREFIX=$PG_PREFIX"
+echo "Resolved VECTOR_SO=$VECTOR_SO"
+
+rm -rf "$OUT_DIR"
+mkdir -p "$OUT_DIR/python" "$OUT_DIR/postgres/bin" "$OUT_DIR/postgres/lib" "$OUT_DIR/postgres/share"
+
+echo "==> Bundling relocatable Python ${PYTHON_VERSION_SHORT}..."
+TMP_DL="$(mktemp -d)"
+trap 'rm -rf "$TMP_DL"' EXIT
+curl -fsSL "$PYTHON_URL" -o "$TMP_DL/python.tar.gz"
+tar -xzf "$TMP_DL/python.tar.gz" -C "$OUT_DIR/python" --strip-components=1
+
+PY_BIN="$OUT_DIR/python/bin/python3"
+"$PY_BIN" -m pip install --no-cache-dir --upgrade pip >/dev/null
+"$PY_BIN" -m pip install --no-cache-dir "$REPO_ROOT"
+
+mkdir -p "$OUT_DIR/python/share/xbrain"
+cp -R "$REPO_ROOT/sql" "$OUT_DIR/python/share/xbrain/sql"
+cp "$REPO_ROOT/models.yaml" "$OUT_DIR/python/share/xbrain/models.yaml"
+cp "$REPO_ROOT/policy.yaml" "$OUT_DIR/python/share/xbrain/policy.yaml"
+
+# Trim test/cache bloat from Python runtime
+find "$OUT_DIR/python" -type d -name "__pycache__" -prune -exec rm -rf {} + || true
+find "$OUT_DIR/python" -type d -name "tests" -prune -exec rm -rf {} + || true
+
+echo "==> Bundling PostgreSQL 16 + pgvector from $PG_PREFIX..."
+for bin_name in initdb postgres pg_ctl pg_isready psql pg_dump createdb; do
+  cp "$PG_PREFIX/bin/$bin_name" "$OUT_DIR/postgres/bin/$bin_name"
+  chmod +x "$OUT_DIR/postgres/bin/$bin_name"
+done
+
+PG_LIB_SUB="$(find -L "$PG_PREFIX/lib" -maxdepth 1 -type d -name "postgresql*" 2>/dev/null | head -n 1 || true)"
+PG_LIB_DIRNAME="$(basename "${PG_LIB_SUB:-postgresql}")"
+if [[ -n "$PG_LIB_SUB" ]]; then
+  cp -R "$PG_LIB_SUB" "$OUT_DIR/postgres/lib/$PG_LIB_DIRNAME"
+fi
+mkdir -p "$OUT_DIR/postgres/lib/$PG_LIB_DIRNAME"
+cp -f "$VECTOR_SO" "$OUT_DIR/postgres/lib/$PG_LIB_DIRNAME/$(basename "$VECTOR_SO")"
+
+PG_SHARE_SUB="$(find -L "$PG_PREFIX/share" -maxdepth 1 -type d -name "postgresql*" 2>/dev/null | head -n 1 || true)"
+PG_SHARE_DIRNAME="$(basename "${PG_SHARE_SUB:-postgresql}")"
+if [[ -n "$PG_SHARE_SUB" ]]; then
+  cp -R "$PG_SHARE_SUB" "$OUT_DIR/postgres/share/$PG_SHARE_DIRNAME"
+fi
+VECTOR_CONTROL=""
+if [[ -n "${PG_FORMULA:-}" && -n "$PGVECTOR_PREFIX" ]]; then
+  VECTOR_CONTROL="$(find -L "$PGVECTOR_PREFIX" -path "*${PG_FORMULA}*" -name "vector.control" 2>/dev/null | head -n 1 || true)"
+fi
+if [[ -z "$VECTOR_CONTROL" ]]; then
+  VECTOR_CONTROL="$(find -L ${PGVECTOR_PREFIX:+"$PGVECTOR_PREFIX"} "$PG_PREFIX" -name "vector.control" 2>/dev/null | head -n 1 || true)"
+fi
+if [[ -n "$VECTOR_CONTROL" ]]; then
+  mkdir -p "$OUT_DIR/postgres/share/$PG_SHARE_DIRNAME/extension"
+  cp -f "$(dirname "$VECTOR_CONTROL")/"vector* "$OUT_DIR/postgres/share/$PG_SHARE_DIRNAME/extension/"
+fi
+
+# Relocate non-system dylibs into runtime/postgres/lib
+relocate_macho() {
+  local target="$1"
+  local rel_prefix="$2"
+  local target_base
+  target_base="$(basename "$target")"
+  otool -L "$target" | awk 'NR>1 {print $1}' | while read -r dep; do
+    case "$dep" in
+      /System/*|/usr/lib/*|@*) continue ;;
+    esac
+    if [[ ! -f "$dep" ]]; then continue; fi
+    local base
+    base="$(basename "$dep")"
+    if [[ "$base" == "$target_base" ]]; then
+      chmod u+w "$target"
+      install_name_tool -id "@loader_path/${base}" "$target" 2>/dev/null || true
+      continue
+    fi
+    if [[ ! -f "$OUT_DIR/postgres/lib/$base" ]]; then
+      cp -f "$dep" "$OUT_DIR/postgres/lib/$base"
+      chmod u+w "$OUT_DIR/postgres/lib/$base"
+      install_name_tool -id "@loader_path/${base}" "$OUT_DIR/postgres/lib/$base" 2>/dev/null || true
+      relocate_macho "$OUT_DIR/postgres/lib/$base" "@loader_path"
+    fi
+    chmod u+w "$target"
+    install_name_tool -change "$dep" "${rel_prefix}/${base}" "$target" 2>/dev/null || true
+  done
+}
+
+for b in "$OUT_DIR/postgres/bin/"*; do
+  relocate_macho "$b" "@loader_path/../lib"
+done
+for s in "$OUT_DIR/postgres/lib/$PG_LIB_DIRNAME/"*.so "$OUT_DIR/postgres/lib/$PG_LIB_DIRNAME/"*.dylib; do
+  [[ -f "$s" ]] || continue
+  relocate_macho "$s" "@loader_path/.."
+done
+
+echo "==> Ad-hoc signing bundled runtime Mach-O files..."
+find "$OUT_DIR" -type f \( -name "*.dylib" -o -name "*.so" -o -perm +111 \) -exec codesign --force --sign - {} + 2>/dev/null || true
+
+echo "Bundled runtime ready at: $OUT_DIR"

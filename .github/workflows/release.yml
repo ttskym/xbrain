@@ -1,0 +1,122 @@
+name: Release macOS DMG
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0-alpha.1)"
+        required: true
+        default: "v0.1.0-alpha.1"
+
+permissions:
+  contents: write
+
+jobs:
+  release-macos:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install PostgreSQL and pgvector
+        run: |
+          brew update
+          brew install pgvector
+          PGVECTOR_PREFIX="$(brew --prefix pgvector)"
+          PG_FORMULA="$(find -L "$PGVECTOR_PREFIX/lib" -maxdepth 1 -type d -name 'postgresql*' -exec basename {} \; | sort -V | tail -n 1)"
+          echo "Installing matched PostgreSQL formula: $PG_FORMULA"
+          brew install "$PG_FORMULA"
+
+      - name: Resolve release version
+        id: meta
+        run: |
+          RAW_TAG="${GITHUB_REF_NAME}"
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            RAW_TAG="${{ github.event.inputs.tag }}"
+          fi
+          VERSION="${RAW_TAG#v}"
+          IS_PRE="false"
+          if [[ "$VERSION" == *-* ]]; then
+            IS_PRE="true"
+          fi
+          echo "tag=$RAW_TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=$IS_PRE" >> "$GITHUB_OUTPUT"
+
+      - name: Build bundled xBrain.app and DMG
+        env:
+          XBRAIN_VERSION: ${{ steps.meta.outputs.version }}
+          XBRAIN_BUILD_NUMBER: ${{ github.run_number }}
+          XBRAIN_ENABLE_SPARKLE: "1"
+          XBRAIN_BUNDLE_RUNTIME: "1"
+          SPARKLE_PUBLIC_ED_KEY: ${{ secrets.SPARKLE_PUBLIC_ED_KEY }}
+        run: |
+          bash apps/macos/scripts/package_dmg.sh
+
+      - name: Generate Sparkle appcast.xml
+        env:
+          SPARKLE_PRIVATE_ED_KEY: ${{ secrets.SPARKLE_PRIVATE_ED_KEY }}
+        run: |
+          VERSION="${{ steps.meta.outputs.version }}"
+          TAG="${{ steps.meta.outputs.tag }}"
+          DMG_PATH="apps/macos/dist/xBrain-${VERSION}-macos-arm64.dmg"
+          DL_URL="https://github.com/${{ github.repository }}/releases/download/${TAG}/xBrain-${VERSION}-macos-arm64.dmg"
+          ED_SIG=""
+          if [[ -n "$SPARKLE_PRIVATE_ED_KEY" ]]; then
+            mkdir -p /tmp/sparkle-cli
+            curl -fsSL -L https://github.com/sparkle-project/Sparkle/releases/download/2.6.4/Sparkle-2.6.4.tar.xz -o /tmp/sparkle-cli/sparkle.tar.xz
+            tar -xf /tmp/sparkle-cli/sparkle.tar.xz -C /tmp/sparkle-cli
+            ED_SIG="$(printf '%s' "$SPARKLE_PRIVATE_ED_KEY" | /tmp/sparkle-cli/bin/sign_update "$DMG_PATH" --ed-key-file - -p)"
+            rm -rf /tmp/sparkle-cli
+            if [[ -z "$ED_SIG" ]]; then
+              echo "Error: sign_update produced empty EdDSA signature" >&2
+              exit 1
+            fi
+          fi
+          python3 apps/macos/scripts/generate_appcast.py \
+            --version "$VERSION" \
+            --build "${{ github.run_number }}" \
+            --dmg-path "$DMG_PATH" \
+            --download-url "$DL_URL" \
+            --ed-signature "$ED_SIG" \
+            --output "apps/macos/dist/appcast.xml"
+
+      - name: Publish appcast.xml to gh-pages
+        run: |
+          TMP_PAGES="$(mktemp -d)"
+          git clone --branch gh-pages --depth 1 "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" "$TMP_PAGES" 2>/dev/null || {
+            git init -b gh-pages "$TMP_PAGES"
+            git -C "$TMP_PAGES" remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          }
+          cp apps/macos/dist/appcast.xml "$TMP_PAGES/appcast.xml"
+          git -C "$TMP_PAGES" config user.name "github-actions[bot]"
+          git -C "$TMP_PAGES" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$TMP_PAGES" add appcast.xml
+          if ! git -C "$TMP_PAGES" diff --cached --quiet; then
+            git -C "$TMP_PAGES" commit -m "chore(ota): update appcast.xml for ${{ steps.meta.outputs.tag }}"
+            git -C "$TMP_PAGES" push -u origin gh-pages
+          fi
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: xBrain ${{ steps.meta.outputs.tag }}
+          prerelease: ${{ steps.meta.outputs.is_prerelease }}
+          body: |
+            ## xBrain ${{ steps.meta.outputs.tag }} (macOS Apple Silicon)
+
+            ### First-Run Install Note (Ad-hoc Signed Alpha)
+            1. Drag `xBrain.app` into `/Applications`.
+            2. On first launch, if macOS Gatekeeper prompts, open **System Settings → Privacy & Security → Open Anyway**.
+            3. Fallback if macOS reports the app is damaged:
+               ```bash
+               xattr -cr /Applications/xBrain.app
+               ```
+          files: |
+            apps/macos/dist/xBrain-${{ steps.meta.outputs.version }}-macos-arm64.dmg
+            apps/macos/dist/xBrain-${{ steps.meta.outputs.version }}-macos-arm64.dmg.sha256
+            apps/macos/dist/appcast.xml
