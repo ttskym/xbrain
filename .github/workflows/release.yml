@@ -84,22 +84,6 @@ jobs:
             --ed-signature "$ED_SIG" \
             --output "apps/macos/dist/appcast.xml"
 
-      - name: Publish appcast.xml to gh-pages
-        run: |
-          TMP_PAGES="$(mktemp -d)"
-          git clone --branch gh-pages --depth 1 "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" "$TMP_PAGES" 2>/dev/null || {
-            git init -b gh-pages "$TMP_PAGES"
-            git -C "$TMP_PAGES" remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
-          }
-          cp apps/macos/dist/appcast.xml "$TMP_PAGES/appcast.xml"
-          git -C "$TMP_PAGES" config user.name "github-actions[bot]"
-          git -C "$TMP_PAGES" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git -C "$TMP_PAGES" add appcast.xml
-          if ! git -C "$TMP_PAGES" diff --cached --quiet; then
-            git -C "$TMP_PAGES" commit -m "chore(ota): update appcast.xml for ${{ steps.meta.outputs.tag }}"
-            git -C "$TMP_PAGES" push -u origin gh-pages
-          fi
-
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -120,3 +104,19 @@ jobs:
             apps/macos/dist/xBrain-${{ steps.meta.outputs.version }}-macos-arm64.dmg
             apps/macos/dist/xBrain-${{ steps.meta.outputs.version }}-macos-arm64.dmg.sha256
             apps/macos/dist/appcast.xml
+
+      - name: Publish appcast.xml to gh-pages
+        run: |
+          TMP_PAGES="$(mktemp -d)"
+          git clone --branch gh-pages --depth 1 "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" "$TMP_PAGES" 2>/dev/null || {
+            git init -b gh-pages "$TMP_PAGES"
+            git -C "$TMP_PAGES" remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          }
+          cp apps/macos/dist/appcast.xml "$TMP_PAGES/appcast.xml"
+          git -C "$TMP_PAGES" config user.name "github-actions[bot]"
+          git -C "$TMP_PAGES" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$TMP_PAGES" add appcast.xml
+          if ! git -C "$TMP_PAGES" diff --cached --quiet; then
+            git -C "$TMP_PAGES" commit -m "chore(ota): update appcast.xml for ${{ steps.meta.outputs.tag }}"
+            git -C "$TMP_PAGES" push -u origin gh-pages
+          fi

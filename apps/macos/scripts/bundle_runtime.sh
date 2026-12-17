@@ -93,6 +93,7 @@ PG_LIB_SUB="$(find -L "$PG_PREFIX/lib" -maxdepth 1 -type d -name "postgresql*" 2
 PG_LIB_DIRNAME="$(basename "${PG_LIB_SUB:-postgresql}")"
 if [[ -n "$PG_LIB_SUB" ]]; then
   cp -R "$PG_LIB_SUB" "$OUT_DIR/postgres/lib/$PG_LIB_DIRNAME"
+  rm -rf "$OUT_DIR/postgres/lib/$PG_LIB_DIRNAME/pgxs"
 fi
 mkdir -p "$OUT_DIR/postgres/lib/$PG_LIB_DIRNAME"
 cp -f "$VECTOR_SO" "$OUT_DIR/postgres/lib/$PG_LIB_DIRNAME/$(basename "$VECTOR_SO")"
@@ -114,29 +115,41 @@ if [[ -n "$VECTOR_CONTROL" ]]; then
   cp -f "$(dirname "$VECTOR_CONTROL")/"vector* "$OUT_DIR/postgres/share/$PG_SHARE_DIRNAME/extension/"
 fi
 
-# Relocate non-system dylibs into runtime/postgres/lib
+# Relocate non-system dylibs (including transitive @loader_path deps) into runtime/postgres/lib
 relocate_macho() {
   local target="$1"
   local rel_prefix="$2"
+  local src_dir="${3:-}"
   local target_base
   target_base="$(basename "$target")"
   otool -L "$target" | awk 'NR>1 {print $1}' | while read -r dep; do
+    local dep_src=""
     case "$dep" in
-      /System/*|/usr/lib/*|@*) continue ;;
+      /System/*|/usr/lib/*) continue ;;
+      @loader_path/*)
+        local rel="${dep#@loader_path/}"
+        if [[ -n "$src_dir" && -f "$src_dir/$rel" ]]; then
+          dep_src="$src_dir/$rel"
+        else
+          continue
+        fi
+        ;;
+      @*) continue ;;
+      *) dep_src="$dep" ;;
     esac
-    if [[ ! -f "$dep" ]]; then continue; fi
+    if [[ ! -f "$dep_src" ]]; then continue; fi
     local base
-    base="$(basename "$dep")"
+    base="$(basename "$dep_src")"
     if [[ "$base" == "$target_base" ]]; then
       chmod u+w "$target"
       install_name_tool -id "@loader_path/${base}" "$target" 2>/dev/null || true
       continue
     fi
     if [[ ! -f "$OUT_DIR/postgres/lib/$base" ]]; then
-      cp -f "$dep" "$OUT_DIR/postgres/lib/$base"
+      cp -f "$dep_src" "$OUT_DIR/postgres/lib/$base"
       chmod u+w "$OUT_DIR/postgres/lib/$base"
       install_name_tool -id "@loader_path/${base}" "$OUT_DIR/postgres/lib/$base" 2>/dev/null || true
-      relocate_macho "$OUT_DIR/postgres/lib/$base" "@loader_path"
+      relocate_macho "$OUT_DIR/postgres/lib/$base" "@loader_path" "$(dirname "$dep_src")"
     fi
     chmod u+w "$target"
     install_name_tool -change "$dep" "${rel_prefix}/${base}" "$target" 2>/dev/null || true
@@ -144,11 +157,11 @@ relocate_macho() {
 }
 
 for b in "$OUT_DIR/postgres/bin/"*; do
-  relocate_macho "$b" "@loader_path/../lib"
+  relocate_macho "$b" "@loader_path/../lib" "$PG_PREFIX/bin"
 done
 for s in "$OUT_DIR/postgres/lib/$PG_LIB_DIRNAME/"*.so "$OUT_DIR/postgres/lib/$PG_LIB_DIRNAME/"*.dylib; do
   [[ -f "$s" ]] || continue
-  relocate_macho "$s" "@loader_path/.."
+  relocate_macho "$s" "@loader_path/.." "${PG_LIB_SUB:-$PG_PREFIX/lib}"
 done
 
 echo "==> Ad-hoc signing bundled runtime Mach-O files..."
@@ -159,11 +172,42 @@ while IFS= read -r -d '' f; do
   fi
 done < <(find "$OUT_DIR" -type f -print0)
 
-echo "==> Verifying PostgreSQL runtime signatures..."
+echo "==> Verifying PostgreSQL runtime signatures & dylib completeness..."
 codesign -vv "$OUT_DIR/postgres/bin/initdb"
 for dylib in "$OUT_DIR/postgres/lib/"*.dylib; do
   [[ -f "$dylib" ]] || continue
   codesign -vv "$dylib"
 done
+
+python3 - "$OUT_DIR/postgres" <<'PYEOF'
+import pathlib, subprocess, sys
+root = pathlib.Path(sys.argv[1])
+missing = []
+for p in sorted(root.rglob("*")):
+    if not p.is_file():
+        continue
+    ftype = subprocess.run(["file", "-b", str(p)], capture_output=True, text=True).stdout
+    if "Mach-O" not in ftype:
+        continue
+    ot = subprocess.run(["otool", "-L", str(p)], capture_output=True, text=True).stdout
+    for line in ot.splitlines()[1:]:
+        dep = line.strip().split(" ")[0]
+        if dep.startswith("/System/") or dep.startswith("/usr/lib/"):
+            continue
+        if dep.startswith("@loader_path/"):
+            resolved = (p.parent / dep[len("@loader_path/"):]).resolve()
+            if not resolved.exists():
+                missing.append((str(p.relative_to(root)), dep))
+        else:
+            missing.append((str(p.relative_to(root)), dep))
+if missing:
+    for item in missing:
+        print("MISSING/UNRELOCATED:", item, file=sys.stderr)
+    sys.exit(1)
+print("Dylib completeness audit passed: 0 missing/unrelocated dependencies.")
+PYEOF
+
+echo "==> Smoke-testing bundled initdb..."
+"$OUT_DIR/postgres/bin/initdb" -D "$TMP_DL/pgdata_smoke" --auth=trust --no-sync >/dev/null
 
 echo "Bundled runtime ready at: $OUT_DIR"
