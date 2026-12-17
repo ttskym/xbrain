@@ -234,26 +234,51 @@ struct ConsoleSidebarView: View {
     }
 
     private var footerStatus: some View {
-        HStack(spacing: 8) {
-            Circle()
-                .fill(engineDotColor)
-                .frame(width: 7, height: 7)
-            if !isRail {
-                Text(engineLabel)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                Spacer()
-                Text(appVersion)
-                    .font(.caption2.monospaced())
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+        Group {
+            if isRail {
+                VStack(spacing: 8) {
+                    settingsButton
+                    Circle()
+                        .fill(engineDotColor)
+                        .frame(width: 7, height: 7)
+                        .help(engineLabel)
+                }
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .center)
+            } else {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(engineDotColor)
+                        .frame(width: 7, height: 7)
+                    Text(engineLabel)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    settingsButton
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .padding(.horizontal, isRail ? 0 : 12)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: isRail ? .center : .leading)
+    }
+
+    private var settingsButton: some View {
+        Button {
+            state.openSettings()
+        } label: {
+            Image(systemName: "gearshape")
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+                .frame(width: isRail ? 36 : 24, height: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .focusable(false)
+        .focusEffectDisabled()
+        .accessibilityLabel(state.t("menu.settings"))
+        .help("\(state.t("menu.settings")) (⌘,)")
     }
 
     private var healthDotColor: Color? {
@@ -274,10 +299,5 @@ struct ConsoleSidebarView: View {
             return state.t(ov.isSystemHealthy ? "\(prefix)_online" : "\(prefix)_degraded")
         }
         return state.t(state.connectionError == nil ? "\(prefix)_online" : "\(prefix)_offline")
-    }
-
-    private var appVersion: String {
-        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0-alpha.2"
-        return "v\(ver)"
     }
 }

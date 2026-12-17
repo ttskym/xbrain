@@ -1,44 +1,26 @@
 import AppKit
 import XBrainKit
-import SwiftUI
 
 @MainActor
 public final class MenuBarController: NSObject {
     private let state: AppState
     private let statusItem: NSStatusItem
-    private let popover: NSPopover
 
     public init(state: AppState) {
         self.state = state
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        self.popover = NSPopover()
         super.init()
-
-        popover.behavior = .transient
-        let hosting = NSHostingController(
-            rootView: MenuBarPopoverView(state: state) { [weak self] in
-                self?.popover.performClose(nil)
-            }
-        )
-        hosting.sizingOptions = [.preferredContentSize]
-        popover.contentViewController = hosting
 
         if let button = statusItem.button {
             button.target = self
-            button.action = #selector(togglePopover(_:))
+            button.action = #selector(openConsole(_:))
         }
         updateIcon(overview: state.overview)
     }
 
-    @objc private func togglePopover(_ sender: AnyObject?) {
-        guard let button = statusItem.button else { return }
-        if popover.isShown {
-            popover.performClose(sender)
-        } else {
-            Task { await state.refreshOverview(silent: true) }
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            popover.contentViewController?.view.window?.makeKey()
-        }
+    @objc private func openConsole(_ sender: AnyObject?) {
+        Task { await state.refreshOverview(silent: true) }
+        state.openConsole(section: state.selectedSection, truthsSubTab: nil)
     }
 
     public func updateIcon(overview: OverviewResponse?) {
