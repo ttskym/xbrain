@@ -152,6 +152,18 @@ for s in "$OUT_DIR/postgres/lib/$PG_LIB_DIRNAME/"*.so "$OUT_DIR/postgres/lib/$PG
 done
 
 echo "==> Ad-hoc signing bundled runtime Mach-O files..."
-find "$OUT_DIR" -type f \( -name "*.dylib" -o -name "*.so" -o -perm +111 \) -exec codesign --force --sign - {} + 2>/dev/null || true
+while IFS= read -r -d '' f; do
+  if file -b "$f" | grep -q "Mach-O"; then
+    chmod u+w "$f" 2>/dev/null || true
+    codesign --force --sign - "$f"
+  fi
+done < <(find "$OUT_DIR" -type f -print0)
+
+echo "==> Verifying PostgreSQL runtime signatures..."
+codesign -vv "$OUT_DIR/postgres/bin/initdb"
+for dylib in "$OUT_DIR/postgres/lib/"*.dylib; do
+  [[ -f "$dylib" ]] || continue
+  codesign -vv "$dylib"
+done
 
 echo "Bundled runtime ready at: $OUT_DIR"

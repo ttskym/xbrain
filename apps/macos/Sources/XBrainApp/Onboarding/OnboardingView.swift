@@ -300,7 +300,7 @@ public struct OnboardingView: View {
                     TextField(state.t("settings.models.base_url"), text: $embBaseURL)
                         .textFieldStyle(.roundedBorder)
                     HStack {
-                        TextField("Model", text: $embModel)
+                        TextField(state.t("settings.models.model_name"), text: $embModel)
                             .textFieldStyle(.roundedBorder)
                         if embProvider == "openai_compatible" {
                             SecureField("API Key", text: $embAPIKey)

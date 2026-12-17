@@ -93,7 +93,7 @@ public final class AppState {
         }
     }
     public var serverCompatibility: ServerCompatibilityStatus {
-        let clientVer = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0-alpha.1"
+        let clientVer = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0-alpha.2"
         return ServerVersionCompatibility.evaluate(
             serverVersion: overview?.serverVersion,
             apiVersion: overview?.apiVersion,
@@ -103,6 +103,9 @@ public final class AppState {
     public var serverURLString: String {
         didSet {
             defaults.set(serverURLString, forKey: "xb_server_url")
+            if serverMode == .remote {
+                defaults.set(serverURLString, forKey: "xb_remote_server_url")
+            }
             apiClient.baseURLString = serverURLString
         }
     }
@@ -224,7 +227,18 @@ public final class AppState {
         }
         let langRaw = defaults.string(forKey: "xb_language") ?? AppLanguage.system.rawValue
         let hkRaw = defaults.string(forKey: "xb_hotkey_preset") ?? HotKeyPreset.disabled.rawValue
-        let modeRaw = defaults.string(forKey: "xb_server_mode") ?? AppServerMode.local.rawValue
+        let modeRaw: String
+        if let savedMode = defaults.string(forKey: "xb_server_mode") {
+            modeRaw = savedMode
+        } else if let existingURL = defaults.string(forKey: "xb_server_url"),
+                  !existingURL.isEmpty,
+                  existingURL != "http://127.0.0.1:8765" {
+            modeRaw = AppServerMode.remote.rawValue
+            defaults.set(modeRaw, forKey: "xb_server_mode")
+            defaults.set(existingURL, forKey: "xb_remote_server_url")
+        } else {
+            modeRaw = AppServerMode.local.rawValue
+        }
         let channelRaw = defaults.string(forKey: "xb_update_channel") ?? UpdateChannel.alpha.rawValue
         let token = secretStore.loadSecret(account: "admin_api_token")
 
@@ -281,6 +295,22 @@ public final class AppState {
     public func restartLocalRuntime() async {
         stopLocalRuntime()
         await startLocalRuntimeIfNeeded()
+    }
+
+    public func switchServerMode(to newMode: AppServerMode) {
+        guard newMode != serverMode else { return }
+        serverMode = newMode
+        if newMode == .remote {
+            stopLocalRuntime()
+            if let savedRemote = defaults.string(forKey: "xb_remote_server_url"), !savedRemote.isEmpty {
+                serverURLString = savedRemote
+            }
+            Task { await refreshOverview() }
+        } else {
+            let localPort = localRuntime.activeServerPort
+            serverURLString = "http://127.0.0.1:\(localPort)"
+            Task { await startLocalRuntimeIfNeeded() }
+        }
     }
 
     public func stopPolling() {

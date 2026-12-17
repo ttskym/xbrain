@@ -648,5 +648,13 @@ public enum L10n {
         "settings.about.channel.alpha": ("Alpha 抢鲜版", "Alpha (Pre-release)"),
         "settings.about.channel.stable": ("稳定版", "Stable"),
         "settings.conn.server_outdated": ("远端服务端版本 (%@) 低于客户端 (%@)，建议升级服务端以获得完整功能。", "Remote server (%@) is older than client (%@). Consider upgrading your server."),
+        "settings.models.model_name": ("模型名称", "Model Name"),
+        "settings.models.server_outdated_404": ("当前连接的远端服务端版本较旧，请升级服务端后使用远程模型配置。", "Connected remote server is outdated; upgrade the server to manage models remotely."),
+        "sidebar.local_online": ("本地 · 正常", "Local · Online"),
+        "sidebar.local_degraded": ("本地 · 降级", "Local · Degraded"),
+        "sidebar.local_offline": ("本地 · 离线", "Local · Offline"),
+        "sidebar.remote_online": ("远端 · 正常", "Remote · Online"),
+        "sidebar.remote_degraded": ("远端 · 降级", "Remote · Degraded"),
+        "sidebar.remote_offline": ("远端 · 离线", "Remote · Offline"),
     ]
 }

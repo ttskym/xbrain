@@ -55,7 +55,7 @@ if [[ "$(shasum -a 256 "$RULES_SRC" | cut -d' ' -f1)" != "$(shasum -a 256 "$APP_
   exit 1
 fi
 
-APP_VERSION="${XBRAIN_VERSION:-0.1.0-alpha.1}"
+APP_VERSION="${XBRAIN_VERSION:-0.1.0-alpha.2}"
 APP_BUILD="${XBRAIN_BUILD_NUMBER:-1}"
 APPCAST_URL="${XBRAIN_APPCAST_URL:-https://raw.githubusercontent.com/ttskym/xbrain/gh-pages/appcast.xml}"
 SPARKLE_ED_KEY="${SPARKLE_PUBLIC_ED_KEY:-}"
@@ -123,7 +123,17 @@ if [[ -d "$APP_DIR/Contents/Frameworks/Sparkle.framework" ]]; then
   codesign --force --deep --sign "$CODESIGN_IDENTITY" "$APP_DIR/Contents/Frameworks/Sparkle.framework"
 fi
 if [[ -d "$APP_DIR/Contents/Resources/runtime" ]]; then
-  find "$APP_DIR/Contents/Resources/runtime" -type f \( -name "*.dylib" -o -name "*.so" -o -perm +111 \) -exec codesign --force --sign "$CODESIGN_IDENTITY" {} + 2>/dev/null || true
+  while IFS= read -r -d '' f; do
+    if file -b "$f" | grep -q "Mach-O"; then
+      chmod u+w "$f" 2>/dev/null || true
+      codesign --force --sign "$CODESIGN_IDENTITY" "$f"
+    fi
+  done < <(find "$APP_DIR/Contents/Resources/runtime" -type f -print0)
+  codesign -vv "$APP_DIR/Contents/Resources/runtime/postgres/bin/initdb"
+  for dylib in "$APP_DIR/Contents/Resources/runtime/postgres/lib/"*.dylib; do
+    [[ -f "$dylib" ]] || continue
+    codesign -vv "$dylib"
+  done
 fi
 if [[ "$CODESIGN_IDENTITY" == "-" ]]; then
   codesign --force --deep --sign - "$APP_DIR"

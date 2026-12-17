@@ -247,6 +247,8 @@ struct ConsoleSidebarView: View {
                 Text(appVersion)
                     .font(.caption2.monospaced())
                     .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
         }
         .padding(.horizontal, isRail ? 0 : 12)
@@ -267,14 +269,15 @@ struct ConsoleSidebarView: View {
     }
 
     private var engineLabel: String {
+        let prefix = state.serverMode == .local ? "sidebar.local" : "sidebar.remote"
         if let ov = state.overview {
-            return state.t(ov.isSystemHealthy ? "sidebar.engine_online" : "sidebar.engine_degraded")
+            return state.t(ov.isSystemHealthy ? "\(prefix)_online" : "\(prefix)_degraded")
         }
-        return state.t(state.connectionError == nil ? "sidebar.engine_online" : "sidebar.engine_offline")
+        return state.t(state.connectionError == nil ? "\(prefix)_online" : "\(prefix)_offline")
     }
 
     private var appVersion: String {
-        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.3.1"
+        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0-alpha.2"
         return "v\(ver)"
     }
 }

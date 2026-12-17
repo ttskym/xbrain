@@ -148,7 +148,10 @@ public struct SettingsView: View {
 
     private var connection: some View {
         Form {
-            Picker(state.t("settings.mode.label"), selection: $state.serverMode) {
+            Picker(state.t("settings.mode.label"), selection: Binding(
+                get: { state.serverMode },
+                set: { state.switchServerMode(to: $0) }
+            )) {
                 Text(state.t("onboarding.mode.local.title")).tag(AppServerMode.local)
                 Text(state.t("onboarding.mode.remote.title")).tag(AppServerMode.remote)
             }
@@ -261,7 +264,7 @@ public struct SettingsView: View {
                     Text("OpenAI Compatible").tag("openai_compatible")
                 }
                 TextField(state.t("settings.models.base_url"), text: $embBaseURL)
-                TextField("Model", text: $embModel)
+                TextField(state.t("settings.models.model_name"), text: $embModel)
                 if embProvider == "openai_compatible" {
                     SecureField(state.t("settings.models.api_key"), text: $embAPIKey)
                 }
@@ -325,7 +328,7 @@ public struct SettingsView: View {
     }
 
     private var shortVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0-alpha.1"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0-alpha.2"
     }
 
     private var versionSummary: String {
@@ -454,6 +457,13 @@ public struct SettingsView: View {
         }
     }
 
+    private func friendlyModelError(_ error: Error) -> String {
+        if case APIError.httpStatus(404, _) = error {
+            return state.t("settings.models.server_outdated_404")
+        }
+        return error.localizedDescription
+    }
+
     private func testLLM() async {
         isBusyLLM = true
         defer { isBusyLLM = false }
@@ -465,7 +475,7 @@ public struct SettingsView: View {
             llmStatus = "OK (\(Int(res.latencyMS))ms)"
         } catch {
             llmOK = false
-            llmStatus = error.localizedDescription
+            llmStatus = friendlyModelError(error)
         }
     }
 
@@ -486,7 +496,7 @@ public struct SettingsView: View {
             llmStatus = state.t("settings.models.saved")
         } catch {
             llmOK = false
-            llmStatus = error.localizedDescription
+            llmStatus = friendlyModelError(error)
         }
     }
 
@@ -501,7 +511,7 @@ public struct SettingsView: View {
             embMessage = "OK (\(res.dims)d, \(Int(res.latencyMS))ms)"
         } catch {
             embOK = false
-            embMessage = error.localizedDescription
+            embMessage = friendlyModelError(error)
         }
     }
 
