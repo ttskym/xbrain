@@ -266,7 +266,7 @@ fi
 
 curl -fsS "http://127.0.0.1:18799/health" >/dev/null
 curl -fsS "http://127.0.0.1:18799/api/v1/admin/overview" >/dev/null
-curl -fsS "http://127.0.0.1:18799/api/v1/admin/config" >/dev/null
+curl -fsS "http://127.0.0.1:18799/api/v1/admin/config/llm" >/dev/null
 echo "End-to-end smoke test passed: postgres + pgvector + xbrain.server healthy."
 
 kill "$SMOKE_SRV_PID" >/dev/null 2>&1 || true
