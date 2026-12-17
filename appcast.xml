@@ -7,12 +7,12 @@
     <language>en</language>
     <item>
       <title>xBrain 0.1.0-alpha.1</title>
-      <pubDate>Thu, 17 Dec 2026 16:01:56 GMT</pubDate>
+      <pubDate>Thu, 17 Dec 2026 16:08:51 GMT</pubDate>
       <sparkle:version>1</sparkle:version>
       <sparkle:shortVersionString>0.1.0-alpha.1</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
       <sparkle:channel>alpha</sparkle:channel>
-      <enclosure url="https://github.com/ttskym/xbrain/releases/download/v0.1.0-alpha.1/xBrain-0.1.0-alpha.1-macos-arm64.dmg" length="168130744" type="application/octet-stream" sparkle:edSignature="/Cm/WtwtkjHICURKqGeC3oRG8EnAUi6uM5S6/a5hIywW3C+RNqOLbnWrZeNzZi6GMCae9VjsdfjLm78ZSiO3CA==" />
+      <enclosure url="https://github.com/ttskym/xbrain/releases/download/v0.1.0-alpha.1/xBrain-0.1.0-alpha.1-macos-arm64.dmg" length="172170507" type="application/octet-stream" sparkle:edSignature="NMi3Fv9pWVunyKzzWPpJ4M4ZGPRavsvZhU9+JZ9XrsYCUyWYenN8ecFIYh0tDLziUOA0G74aEoBFfXjT2BXLCw==" />
     </item>
   </channel>
 </rss>
