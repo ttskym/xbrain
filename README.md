@@ -1,6 +1,6 @@
 # xBrain
 
-**统一个人与家庭 AI 认知记忆中枢（Unified Personal & Home AI Cognitive Memory Hub）**
+**统一 AI 认知记忆中枢（Unified AI Cognitive Memory Hub）**
 
 > Local-First · 4-Layer Memory (L0 / C1 / C2 / C3) · MCP Native · macOS Console & QuickBar
 

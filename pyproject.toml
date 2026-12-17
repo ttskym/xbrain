@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "xbrain"
 version = "0.1.0a1"
-description = "xBrain - Unified personal & home AI memory hub"
+description = "xBrain - Unified AI cognitive memory hub"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115.0",
