@@ -6,14 +6,14 @@
     <description>xBrain macOS updates</description>
     <language>en</language>
     <item>
-      <title>xBrain 0.1.0-alpha.11</title>
-      <pubDate>Fri, 18 Dec 2026 08:32:32 GMT</pubDate>
-      <sparkle:version>15</sparkle:version>
-      <sparkle:shortVersionString>0.1.0-alpha.11</sparkle:shortVersionString>
+      <title>xBrain 0.1.0-alpha.12</title>
+      <pubDate>Fri, 18 Dec 2026 10:38:41 GMT</pubDate>
+      <sparkle:version>16</sparkle:version>
+      <sparkle:shortVersionString>0.1.0-alpha.12</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
       <sparkle:channel>alpha</sparkle:channel>
-      <description><![CDATA[<h3>What's Changed</h3><ul><li>fix(release): indent release notes block in release.yml (0b36a9b)</li><li>fix(macos): scrollable models settings tab &amp; screen height clamp (v0.1.0-alpha.11) (0d712c5)</li><li>chore(release): auto-generate changelog in GitHub Release and Sparkle appcast (b090bb5)</li></ul>]]></description>
-      <enclosure url="https://github.com/ttskym/xbrain/releases/download/v0.1.0-alpha.11/xBrain-0.1.0-alpha.11-macos-arm64.dmg" length="199654071" type="application/octet-stream" sparkle:edSignature="GXuSaqCpMFv4Xw/m7SUj+nWK+SG2Pnukwj2MmqSIKPJ0mtI8v+D18xgB4N5JDJarNT2awAjMiGV31v2yuHLqCQ==" />
+      <description><![CDATA[<h3>What's Changed</h3><ul><li>feat(macos): segmented route chain editor with single add flow (v0.1.0-alpha.12) (3f724cb)</li></ul>]]></description>
+      <enclosure url="https://github.com/ttskym/xbrain/releases/download/v0.1.0-alpha.12/xBrain-0.1.0-alpha.12-macos-arm64.dmg" length="209002994" type="application/octet-stream" sparkle:edSignature="q4QcrrON21sliTPQYTwbxQINx9OKIvfpzxHAxT0CMaozX9CPQHxuiS3nDtNfNF5Did6BqCuOGOaDoI+0FXgADA==" />
     </item>
   </channel>
 </rss>
