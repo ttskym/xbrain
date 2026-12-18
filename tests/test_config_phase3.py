@@ -132,4 +132,36 @@ def test_admin_config_llm_and_diagnostics_endpoints(tmp_path: Path, monkeypatch:
     assert secret not in diag_text
     assert "server_version" in diag.json()
 
+    # Append a fallback provider (as_fallback=True) and verify route order
+    fb_res = client.put(
+        "/api/v1/admin/config/llm",
+        json={
+            "provider": "openai",
+            "base_url": "https://api.openai.com/v1",
+            "api_key": "sk-openai-fallback-9999",
+            "default_model": "gpt-4o-mini",
+            "ingest_model": "gpt-4o-mini",
+            "as_fallback": True,
+        },
+    )
+    assert fb_res.status_code == 200
+    assert fb_res.json()["routes"]["default"] == [
+        {"provider": "deepseek", "model": "deepseek-chat"},
+        {"provider": "openai", "model": "gpt-4o-mini"},
+    ]
+
+    # Reorder and trim route chain via PUT /config/llm/routes
+    reorder_res = client.put(
+        "/api/v1/admin/config/llm/routes",
+        json={
+            "default": [
+                {"provider": "openai", "model": "gpt-4o-mini"},
+                {"provider": "deepseek", "model": "deepseek-chat"},
+            ]
+        },
+    )
+    assert reorder_res.status_code == 200
+    assert reorder_res.json()["routes"]["default"][0]["provider"] == "openai"
+
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)

@@ -54,6 +54,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         state.startPolling()
+        Task {
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            SparkleUpdaterBridge.shared.checkForUpdatesInBackground()
+        }
 
         let defaults = UserDefaults.standard
         if state.serverMode == .local && defaults.bool(forKey: "xb_onboarding_completed") {

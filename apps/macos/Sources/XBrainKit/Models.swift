@@ -1970,6 +1970,7 @@ public struct LLMConfigUpdateRequest: Codable, Equatable, Sendable {
     public let apiKey: String
     public let defaultModel: String
     public let ingestModel: String
+    public let asFallback: Bool
 
     enum CodingKeys: String, CodingKey {
         case provider
@@ -1977,6 +1978,7 @@ public struct LLMConfigUpdateRequest: Codable, Equatable, Sendable {
         case apiKey = "api_key"
         case defaultModel = "default_model"
         case ingestModel = "ingest_model"
+        case asFallback = "as_fallback"
     }
 
     public init(
@@ -1984,13 +1986,30 @@ public struct LLMConfigUpdateRequest: Codable, Equatable, Sendable {
         baseURL: String,
         apiKey: String = "",
         defaultModel: String,
-        ingestModel: String = ""
+        ingestModel: String = "",
+        asFallback: Bool = false
     ) {
         self.provider = provider
         self.baseURL = baseURL
         self.apiKey = apiKey
         self.defaultModel = defaultModel
         self.ingestModel = ingestModel
+        self.asFallback = asFallback
+    }
+}
+
+public struct LLMRoutesUpdateRequest: Codable, Equatable, Sendable {
+    public let defaultRoutes: [LLMRouteTarget]
+    public let bulkIngestRoutes: [LLMRouteTarget]?
+
+    enum CodingKeys: String, CodingKey {
+        case defaultRoutes = "default"
+        case bulkIngestRoutes = "bulk_ingest"
+    }
+
+    public init(defaultRoutes: [LLMRouteTarget], bulkIngestRoutes: [LLMRouteTarget]? = nil) {
+        self.defaultRoutes = defaultRoutes
+        self.bulkIngestRoutes = bulkIngestRoutes
     }
 }
 

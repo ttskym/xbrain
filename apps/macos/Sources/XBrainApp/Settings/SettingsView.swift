@@ -66,6 +66,8 @@ public struct SettingsView: View {
     @State private var llmStatus: String?
     @State private var llmOK: Bool = false
     @State private var isBusyLLM: Bool = false
+    @State private var llmRoutes: [LLMRouteTarget] = []
+    @State private var llmProviders: [LLMProviderConfigItem] = []
 
     @State private var embStatus: EmbeddingStatusResponse?
     @State private var embProvider: String = "ollama"
@@ -234,9 +236,13 @@ public struct SettingsView: View {
                     }
                     .disabled(isBusyLLM)
                     Button(state.t("settings.models.save_llm")) {
-                        Task { await saveLLM() }
+                        Task { await saveLLM(asFallback: false) }
                     }
                     .buttonStyle(.borderedProminent)
+                    .disabled(isBusyLLM)
+                    Button(state.t("settings.models.save_fallback")) {
+                        Task { await saveLLM(asFallback: true) }
+                    }
                     .disabled(isBusyLLM)
                     if let llmStatus {
                         Text(llmStatus)
@@ -244,6 +250,55 @@ public struct SettingsView: View {
                             .foregroundStyle(llmOK ? .green : .orange)
                             .lineLimit(2)
                     }
+                }
+                if !llmRoutes.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(state.t("settings.models.fallback_chain"))
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                        ForEach(Array(llmRoutes.enumerated()), id: \.offset) { idx, route in
+                            HStack(spacing: 8) {
+                                Text(idx == 0 ? "1 \(state.t("settings.models.primary_badge"))" : "\(idx + 1) \(state.t("settings.models.fallback_badge"))")
+                                    .font(.caption2.weight(.semibold))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background((idx == 0 ? Color.accentColor : Color.secondary).opacity(0.15))
+                                    .foregroundStyle(idx == 0 ? Color.accentColor : .secondary)
+                                    .clipShape(Capsule())
+                                Button {
+                                    selectRouteForEdit(route)
+                                } label: {
+                                    Text("\(route.provider) / \(route.model)")
+                                        .font(.caption.monospaced())
+                                }
+                                .buttonStyle(.plain)
+                                Spacer()
+                                Button {
+                                    Task { await moveRoute(at: idx, delta: -1) }
+                                } label: {
+                                    Image(systemName: "chevron.up")
+                                }
+                                .buttonStyle(.borderless)
+                                .disabled(isBusyLLM || idx == 0)
+                                Button {
+                                    Task { await moveRoute(at: idx, delta: 1) }
+                                } label: {
+                                    Image(systemName: "chevron.down")
+                                }
+                                .buttonStyle(.borderless)
+                                .disabled(isBusyLLM || idx == llmRoutes.count - 1)
+                                Button {
+                                    Task { await removeRoute(at: idx) }
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .foregroundStyle(llmRoutes.count <= 1 ? Color.secondary.opacity(0.4) : Color.red)
+                                }
+                                .buttonStyle(.borderless)
+                                .disabled(isBusyLLM || llmRoutes.count <= 1)
+                            }
+                        }
+                    }
+                    .padding(.top, 4)
                 }
             }
 
@@ -328,7 +383,7 @@ public struct SettingsView: View {
     }
 
     private var shortVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0-alpha.8"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0-alpha.9"
     }
 
     private var versionSummary: String {
@@ -436,7 +491,9 @@ public struct SettingsView: View {
 
     private func loadModelsAndEmbedding() async {
         if let summary = try? await state.apiClient.fetchLLMConfig() {
-            if let primary = summary.routes["default"]?.first {
+            llmProviders = summary.providers
+            llmRoutes = summary.routes["default"] ?? []
+            if let primary = llmRoutes.first {
                 llmProvider = primary.provider
                 llmDefaultModel = primary.model
                 if let prov = summary.providers.first(where: { $0.name == primary.provider }) {
@@ -479,19 +536,62 @@ public struct SettingsView: View {
         }
     }
 
-    private func saveLLM() async {
+    private func saveLLM(asFallback: Bool = false) async {
         isBusyLLM = true
         defer { isBusyLLM = false }
         do {
-            _ = try await state.apiClient.updateLLMConfig(
+            let summary = try await state.apiClient.updateLLMConfig(
                 LLMConfigUpdateRequest(
                     provider: llmProvider,
                     baseURL: llmBaseURL,
                     apiKey: llmAPIKey,
                     defaultModel: llmDefaultModel,
-                    ingestModel: llmIngestModel
+                    ingestModel: llmIngestModel,
+                    asFallback: asFallback
                 )
             )
+            llmProviders = summary.providers
+            llmRoutes = summary.routes["default"] ?? []
+            llmOK = true
+            llmStatus = state.t("settings.models.saved")
+        } catch {
+            llmOK = false
+            llmStatus = friendlyModelError(error)
+        }
+    }
+
+    private func selectRouteForEdit(_ route: LLMRouteTarget) {
+        llmProvider = route.provider
+        llmDefaultModel = route.model
+        if let prov = llmProviders.first(where: { $0.name == route.provider }) {
+            llmBaseURL = prov.baseURL
+        }
+    }
+
+    private func moveRoute(at index: Int, delta: Int) async {
+        let target = index + delta
+        guard llmRoutes.indices.contains(index), llmRoutes.indices.contains(target) else { return }
+        var updated = llmRoutes
+        updated.swapAt(index, target)
+        await persistRouteChain(updated)
+    }
+
+    private func removeRoute(at index: Int) async {
+        guard llmRoutes.count > 1, llmRoutes.indices.contains(index) else { return }
+        var updated = llmRoutes
+        updated.remove(at: index)
+        await persistRouteChain(updated)
+    }
+
+    private func persistRouteChain(_ updated: [LLMRouteTarget]) async {
+        isBusyLLM = true
+        defer { isBusyLLM = false }
+        do {
+            let summary = try await state.apiClient.updateLLMRoutes(
+                LLMRoutesUpdateRequest(defaultRoutes: updated)
+            )
+            llmProviders = summary.providers
+            llmRoutes = summary.routes["default"] ?? updated
             llmOK = true
             llmStatus = state.t("settings.models.saved")
         } catch {

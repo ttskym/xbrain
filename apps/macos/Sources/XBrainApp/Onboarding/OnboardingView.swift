@@ -62,7 +62,7 @@ public struct OnboardingView: View {
             footer
         }
         .padding(DesignTokens.Spacing.lg)
-        .frame(width: 680, height: 540)
+        .frame(width: 680, height: 640)
         .onAppear { targets = configManager.inspectAll() }
     }
 
@@ -313,6 +313,12 @@ public struct OnboardingView: View {
                         }
                         .disabled(isTestingEmb)
 
+                        Button(state.t("settings.models.save_embedding")) {
+                            Task { await saveEmbedding() }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(isTestingEmb)
+
                         if let embStatusMsg {
                             Text(embStatusMsg)
                                 .font(.caption)
@@ -327,7 +333,7 @@ public struct OnboardingView: View {
 
     private var step3IntegrationsAndReady: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.md) {
-            SurfaceCard(title: state.t("onboarding.step2.title")) {
+            SurfaceCard(title: state.t("onboarding.step2.title_v2")) {
                 VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
                     Text(state.t("onboarding.step2.desc"))
                         .font(.callout)
@@ -364,7 +370,7 @@ public struct OnboardingView: View {
                 }
             }
 
-            SurfaceCard(title: state.t("onboarding.step3.title")) {
+            SurfaceCard(title: state.t("onboarding.step3.title_v2")) {
                 HStack {
                     Text(state.t("onboarding.step3.desc"))
                         .font(.caption)
@@ -554,6 +560,30 @@ public struct OnboardingView: View {
         }
     }
 
+    private func saveEmbedding() async {
+        isTestingEmb = true
+        defer { isTestingEmb = false }
+        do {
+            var job = try await state.apiClient.startReembed(
+                EmbeddingConfigRequest(provider: embProvider, model: embModel, baseURL: embBaseURL, apiKey: embAPIKey)
+            )
+            while job.status == "running" {
+                try? await Task.sleep(nanoseconds: 400_000_000)
+                job = try await state.apiClient.fetchReembedStatus()
+            }
+            if job.status == "completed" {
+                embStatusOK = true
+                embStatusMsg = state.t("settings.models.saved")
+            } else if let err = job.error {
+                embStatusOK = false
+                embStatusMsg = err
+            }
+        } catch {
+            embStatusOK = false
+            embStatusMsg = error.localizedDescription
+        }
+    }
+
     private func applyAllIntegrations() {
         do {
             for kind in IntegrationTargetKind.allCases {
@@ -572,7 +602,7 @@ public struct OnboardingView: View {
         case .cursor: return state.t("integrations.target.cursor")
         case .antigravity: return state.t("integrations.target.antigravity")
         case .codex: return state.t("integrations.target.codex")
-        case .sessionScanner: return state.t("integrations.target.scanner")
+        case .sessionScanner: return state.t("integrations.target.session_scanner")
         }
     }
 

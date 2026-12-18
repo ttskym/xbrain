@@ -137,8 +137,9 @@ def save_llm_config(
     default_model: str,
     ingest_model: str | None = None,
     api_key_env: str | None = None,
+    as_fallback: bool = False,
 ) -> dict[str, Any]:
-    """Persist LLM provider + primary route to `models.yaml` and `.env`, then hot-reload router."""
+    """Persist LLM provider + primary or fallback route to `models.yaml` and `.env`, then hot-reload router."""
     clean_provider = (provider or "").strip()
     clean_base = (base_url or "").strip()
     clean_default_model = (default_model or "").strip()
@@ -175,7 +176,52 @@ def save_llm_config(
             item for item in existing_list
             if not (isinstance(item, dict) and str(item.get("provider") or "").strip() == clean_provider)
         ]
-        routes[route_key] = [{"provider": clean_provider, "model": target_model}, *rest]
+        entry = {"provider": clean_provider, "model": target_model}
+        routes[route_key] = [*rest, entry] if as_fallback else [entry, *rest]
+
+    models_path.parent.mkdir(parents=True, exist_ok=True)
+    models_path.write_text(yaml.safe_dump(raw_doc, sort_keys=False, allow_unicode=True), encoding="utf-8")
+
+    reloaded = load_models_config(models_path)
+    if router is not None and hasattr(router, "reload"):
+        router.reload(reloaded)
+    return get_llm_config_summary(router, models_path)
+
+
+def save_llm_routes(
+    models_path: Path,
+    router: Any,
+    *,
+    default_routes: list[dict[str, str]],
+    ingest_routes: list[dict[str, str]] | None = None,
+) -> dict[str, Any]:
+    """Persist reordered/trimmed LLM fallback route chains to `models.yaml` and hot-reload router."""
+    cleaned_default = [
+        {"provider": str(r.get("provider") or "").strip(), "model": str(r.get("model") or "").strip()}
+        for r in default_routes
+        if isinstance(r, dict) and str(r.get("provider") or "").strip() and str(r.get("model") or "").strip()
+    ]
+    if not cleaned_default:
+        raise ValueError("at least one default route is required")
+
+    raw_doc: dict[str, Any] = {}
+    if models_path.is_file():
+        loaded = yaml.safe_load(models_path.read_text(encoding="utf-8"))
+        if isinstance(loaded, dict):
+            raw_doc = loaded
+    router_cfg = raw_doc.setdefault("llm_router", {})
+    routes = router_cfg.setdefault("routes", {})
+    routes["default"] = cleaned_default
+    if ingest_routes is not None:
+        cleaned_ingest = [
+            {"provider": str(r.get("provider") or "").strip(), "model": str(r.get("model") or "").strip()}
+            for r in ingest_routes
+            if isinstance(r, dict) and str(r.get("provider") or "").strip() and str(r.get("model") or "").strip()
+        ]
+        if cleaned_ingest:
+            routes["bulk_ingest"] = cleaned_ingest
+    elif not routes.get("bulk_ingest"):
+        routes["bulk_ingest"] = list(cleaned_default)
 
     models_path.parent.mkdir(parents=True, exist_ok=True)
     models_path.write_text(yaml.safe_dump(raw_doc, sort_keys=False, allow_unicode=True), encoding="utf-8")

@@ -708,6 +708,10 @@ public final class XBrainAPIClient: @unchecked Sendable {
         try await request(method: "PUT", path: "/api/v1/admin/config/llm", body: body)
     }
 
+    public func updateLLMRoutes(_ body: LLMRoutesUpdateRequest) async throws -> LLMConfigSummary {
+        try await request(method: "PUT", path: "/api/v1/admin/config/llm/routes", body: body)
+    }
+
     public func testLLMConfig(_ body: LLMTestRequest) async throws -> LLMTestResponse {
         try await request(method: "POST", path: "/api/v1/admin/config/llm/test", body: body)
     }

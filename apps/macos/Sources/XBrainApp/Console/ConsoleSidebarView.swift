@@ -272,13 +272,28 @@ struct ConsoleSidebarView: View {
                 .font(.system(size: 13))
                 .foregroundStyle(.secondary)
                 .frame(width: isRail ? 36 : 24, height: 24)
+                .overlay(alignment: .topTrailing) {
+                    if state.availableUpdateVersion != nil {
+                        Circle()
+                            .fill(Color.orange)
+                            .frame(width: 6, height: 6)
+                            .offset(x: isRail ? -6 : -2, y: 3)
+                    }
+                }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .focusable(false)
         .focusEffectDisabled()
         .accessibilityLabel(state.t("menu.settings"))
-        .help("\(state.t("menu.settings")) (⌘,)")
+        .help(settingsTooltip)
+    }
+
+    private var settingsTooltip: String {
+        if let ver = state.availableUpdateVersion {
+            return String(format: state.t("settings.about.update_available_badge"), ver)
+        }
+        return "\(state.t("menu.settings")) (⌘,)"
     }
 
     private var healthDotColor: Color? {

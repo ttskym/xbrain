@@ -93,7 +93,7 @@ public final class AppState {
         }
     }
     public var serverCompatibility: ServerCompatibilityStatus {
-        let clientVer = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0-alpha.8"
+        let clientVer = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0-alpha.9"
         return ServerVersionCompatibility.evaluate(
             serverVersion: overview?.serverVersion,
             apiVersion: overview?.apiVersion,
@@ -148,6 +148,7 @@ public final class AppState {
     public var isRefreshingOverview: Bool = false
     public var isSyncingSessions: Bool = false
     public var lastSyncMessage: String?
+    public var availableUpdateVersion: String?
 
     public var selectedSection: ConsoleSection = .documents {
         didSet {
@@ -258,6 +259,9 @@ public final class AppState {
         self.adminToken = token
         self.apiClient = XBrainAPIClient(baseURLString: url, adminToken: token)
         self.localRuntime = LocalRuntimeManager()
+        SparkleUpdaterBridge.shared.onUpdateFound = { [weak self] ver in
+            self?.availableUpdateVersion = ver
+        }
         self.localRuntime.onStateChanged = { [weak self] newState in
             Task { @MainActor in
                 self?.localRuntimeState = newState

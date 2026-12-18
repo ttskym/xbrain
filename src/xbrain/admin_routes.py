@@ -18,6 +18,7 @@ from xbrain.config_service import (
     get_llm_config_summary,
     save_embedding_env,
     save_llm_config,
+    save_llm_routes,
     test_llm_provider,
 )
 from xbrain.consolidation_service import ConsolidationError, ConsolidationService
@@ -218,6 +219,12 @@ class AdminLLMConfigUpdateReq(BaseModel):
     default_model: str
     ingest_model: str = ""
     api_key_env: str = ""
+    as_fallback: bool = False
+
+
+class AdminLLMRoutesUpdateReq(BaseModel):
+    default: list[dict[str, str]]
+    bulk_ingest: list[dict[str, str]] | None = None
 
 
 class AdminLLMTestReq(BaseModel):
@@ -1536,6 +1543,27 @@ def create_admin_router(get_rt: Callable[[str], Any]) -> APIRouter:
                 default_model=req.default_model,
                 ingest_model=req.ingest_model or req.default_model,
                 api_key_env=req.api_key_env or None,
+                as_fallback=req.as_fallback,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.put("/config/llm/routes")
+    async def admin_update_llm_routes(req: AdminLLMRoutesUpdateReq) -> dict[str, Any]:
+        try:
+            router_obj = get_rt("router")
+        except RuntimeError:
+            router_obj = None
+        try:
+            models_path = get_rt("models_path")
+        except RuntimeError:
+            models_path = resolve_config_path("models.yaml")
+        try:
+            return save_llm_routes(
+                models_path,
+                router_obj,
+                default_routes=req.default,
+                ingest_routes=req.bulk_ingest,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
