@@ -84,25 +84,29 @@ jobs:
           else
             CHANGES_MD="$(git log -n 10 --pretty=format:"- %s (%h)")"
           fi
-          cat > apps/macos/dist/release_notes.md <<EOF
-## xBrain ${TAG} (macOS Apple Silicon)
-
-### What's Changed
-${CHANGES_MD}
-
-### First-Run Install Note (Ad-hoc Signed Alpha)
-1. Drag \`xBrain.app\` into \`/Applications\`.
-2. On first launch, if macOS Gatekeeper prompts, open **System Settings → Privacy & Security → Open Anyway**.
-3. Fallback if macOS reports the app is damaged:
-   \`\`\`bash
-   xattr -cr /Applications/xBrain.app
-   \`\`\`
-EOF
-          NOTES_HTML="$(python3 -c '
-import html, sys
-lines = [l[2:] for l in sys.stdin.read().splitlines() if l.startswith("- ")]
-print("<h3>What'\''s Changed</h3><ul>" + "".join(f"<li>{html.escape(l)}</li>" for l in lines) + "</ul>")
-' <<< "$CHANGES_MD")"
+          NOTES_HTML="$(CHANGES_MD="$CHANGES_MD" RELEASE_TAG="$TAG" python3 -c '
+          import html, os, pathlib
+          tag = os.environ["RELEASE_TAG"]
+          changes = os.environ["CHANGES_MD"].strip() or "- Maintenance release"
+          md = "\n".join([
+              f"## xBrain {tag} (macOS Apple Silicon)",
+              "",
+              "### What\x27s Changed",
+              changes,
+              "",
+              "### First-Run Install Note (Ad-hoc Signed Alpha)",
+              "1. Drag `xBrain.app` into `/Applications`.",
+              "2. On first launch, if macOS Gatekeeper prompts, open **System Settings -> Privacy & Security -> Open Anyway**.",
+              "3. Fallback if macOS reports the app is damaged:",
+              "   ```bash",
+              "   xattr -cr /Applications/xBrain.app",
+              "   ```",
+              "",
+          ])
+          pathlib.Path("apps/macos/dist/release_notes.md").write_text(md, encoding="utf-8")
+          items = [l[2:] for l in changes.splitlines() if l.startswith("- ")]
+          print("<h3>What\x27s Changed</h3><ul>" + "".join(f"<li>{html.escape(l)}</li>" for l in items) + "</ul>")
+          ')"
           python3 apps/macos/scripts/generate_appcast.py \
             --version "$VERSION" \
             --build "${{ github.run_number }}" \
