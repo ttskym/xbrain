@@ -96,6 +96,10 @@ public final class LocalRuntimeManager: @unchecked Sendable {
         for (k, v) in base where !strippedHostEnvKeys.contains(k) {
             env[k] = v
         }
+        // LaunchServices GUI apps omit LC_ALL/LANG; without them libintl triggers CoreFoundation
+        // (CFLocaleCopyCurrent) and makes PostgreSQL abort with "postmaster became multithreaded".
+        env["LC_ALL"] = "en_US.UTF-8"
+        env["LANG"] = "en_US.UTF-8"
         for (k, v) in extra {
             env[k] = v
         }
