@@ -113,7 +113,7 @@ class OpenAICompatibleEmbedder(BaseEmbedder):
         self.provider = "openai_compatible"
         self.base_url = base_url.rstrip("/")
         self.model = model
-        self.api_key = api_key
+        self.api_key = "".join((api_key or "").split())
         self.dims = int(dims)
         self.timeout = timeout
         self._supports_dimensions = send_dimensions

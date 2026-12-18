@@ -14,6 +14,11 @@ from xbrain.config import load_models_config
 from xbrain.text_utils import scrub_secrets
 
 
+def _clean_secret(val: str | None) -> str:
+    """Strip whitespace and accidental newlines from pasted API keys."""
+    return "".join((val or "").split())
+
+
 def mask_secret(val: str) -> str:
     """Mask an API key or token for safe UI display and diagnostics export."""
     clean = (val or "").strip()
@@ -166,8 +171,9 @@ def save_llm_config(
     updated_prov.setdefault("currency", "USD")
     providers[clean_provider] = updated_prov
 
-    if api_key is not None and api_key.strip():
-        upsert_env_vars(env_path, {resolved_env: api_key.strip()})
+    clean_key = _clean_secret(api_key)
+    if clean_key:
+        upsert_env_vars(env_path, {resolved_env: clean_key})
 
     routes = router_cfg.setdefault("routes", {})
     for route_key, target_model in (("default", clean_default_model), ("bulk_ingest", clean_ingest_model)):
@@ -188,12 +194,141 @@ def save_llm_config(
     return get_llm_config_summary(router, models_path)
 
 
+def upsert_llm_provider(
+    models_path: Path,
+    env_path: Path,
+    router: Any,
+    *,
+    name: str,
+    base_url: str,
+    api_key: str | None = None,
+    api_key_env: str | None = None,
+    currency: str = "USD",
+    proxy: str | None = None,
+) -> dict[str, Any]:
+    """Create or update a preset/custom LLM provider in `models.yaml` + `.env` and hot-reload."""
+    clean_name = (name or "").strip()
+    clean_base = (base_url or "").strip()
+    if not clean_name or not clean_base:
+        raise ValueError("provider name and base_url are required")
+
+    raw_doc: dict[str, Any] = {}
+    if models_path.is_file():
+        loaded = yaml.safe_load(models_path.read_text(encoding="utf-8"))
+        if isinstance(loaded, dict):
+            raw_doc = loaded
+    router_cfg = raw_doc.setdefault("llm_router", {})
+    router_cfg.setdefault("timeout_seconds", 60)
+    router_cfg.setdefault("cny_per_usd", 7.2)
+    providers = router_cfg.setdefault("providers", {})
+    existing_prov = providers.get(clean_name) if isinstance(providers.get(clean_name), dict) else {}
+    resolved_env = (api_key_env or existing_prov.get("api_key_env") or f"{clean_name.upper().replace('-', '_')}_API_KEY").strip()
+
+    updated_prov = dict(existing_prov)
+    updated_prov["base_url"] = clean_base
+    updated_prov["api_key_env"] = resolved_env
+    updated_prov["proxy"] = proxy.strip() if isinstance(proxy, str) and proxy.strip() else None
+    updated_prov["currency"] = (currency or "USD").strip().upper() or "USD"
+    providers[clean_name] = updated_prov
+
+    clean_key = _clean_secret(api_key)
+    if clean_key:
+        upsert_env_vars(env_path, {resolved_env: clean_key})
+
+    models_path.parent.mkdir(parents=True, exist_ok=True)
+    models_path.write_text(yaml.safe_dump(raw_doc, sort_keys=False, allow_unicode=True), encoding="utf-8")
+
+    reloaded = load_models_config(models_path)
+    if router is not None and hasattr(router, "reload"):
+        router.reload(reloaded)
+    return get_llm_config_summary(router, models_path)
+
+
+def delete_llm_provider(
+    models_path: Path,
+    router: Any,
+    *,
+    name: str,
+) -> dict[str, Any]:
+    """Remove an LLM provider from `models.yaml` and prune its routes if safe."""
+    clean_name = (name or "").strip()
+    if not clean_name:
+        raise ValueError("provider name is required")
+    raw_doc: dict[str, Any] = {}
+    if models_path.is_file():
+        loaded = yaml.safe_load(models_path.read_text(encoding="utf-8"))
+        if isinstance(loaded, dict):
+            raw_doc = loaded
+    router_cfg = raw_doc.setdefault("llm_router", {})
+    providers = router_cfg.setdefault("providers", {})
+    if clean_name not in providers:
+        raise ValueError(f"provider '{clean_name}' not found")
+
+    routes = router_cfg.setdefault("routes", {})
+    default_list = routes.get("default") if isinstance(routes.get("default"), list) else []
+    remaining_default = [
+        item for item in default_list
+        if not (isinstance(item, dict) and str(item.get("provider") or "").strip() == clean_name)
+    ]
+    if default_list and not remaining_default:
+        raise ValueError("cannot delete the only active provider in default route")
+
+    providers.pop(clean_name, None)
+    for route_key in ("default", "bulk_ingest"):
+        lst = routes.get(route_key) if isinstance(routes.get(route_key), list) else []
+        routes[route_key] = [
+            item for item in lst
+            if not (isinstance(item, dict) and str(item.get("provider") or "").strip() == clean_name)
+        ]
+
+    models_path.parent.mkdir(parents=True, exist_ok=True)
+    models_path.write_text(yaml.safe_dump(raw_doc, sort_keys=False, allow_unicode=True), encoding="utf-8")
+
+    reloaded = load_models_config(models_path)
+    if router is not None and hasattr(router, "reload"):
+        router.reload(reloaded)
+    return get_llm_config_summary(router, models_path)
+
+
+async def fetch_provider_models(
+    *,
+    base_url: str,
+    api_key: str = "",
+    timeout: float = 12.0,
+) -> list[str]:
+    """Query an OpenAI-compatible `GET /models` endpoint and return sorted model IDs."""
+    clean_base = (base_url or "").strip().rstrip("/")
+    if clean_base.endswith("/chat/completions"):
+        clean_base = clean_base[: -len("/chat/completions")].rstrip("/")
+    if not clean_base:
+        raise ValueError("base_url is required")
+    endpoint = clean_base if clean_base.endswith("/models") else f"{clean_base}/models"
+    headers: dict[str, str] = {}
+    clean_key = _clean_secret(api_key)
+    if clean_key:
+        headers["Authorization"] = f"Bearer {clean_key}"
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        resp = await client.get(endpoint, headers=headers)
+        resp.raise_for_status()
+        payload = resp.json()
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(data, list):
+        return []
+    ids = {
+        str(item.get("id") or "").strip()
+        for item in data
+        if isinstance(item, dict) and str(item.get("id") or "").strip()
+    }
+    return sorted(ids)
+
+
 def save_llm_routes(
     models_path: Path,
     router: Any,
     *,
     default_routes: list[dict[str, str]],
     ingest_routes: list[dict[str, str]] | None = None,
+    sync_bulk_ingest: bool = False,
 ) -> dict[str, Any]:
     """Persist reordered/trimmed LLM fallback route chains to `models.yaml` and hot-reload router."""
     cleaned_default = [
@@ -220,7 +355,7 @@ def save_llm_routes(
         ]
         if cleaned_ingest:
             routes["bulk_ingest"] = cleaned_ingest
-    elif not routes.get("bulk_ingest"):
+    elif sync_bulk_ingest or not routes.get("bulk_ingest"):
         routes["bulk_ingest"] = list(cleaned_default)
 
     models_path.parent.mkdir(parents=True, exist_ok=True)
@@ -246,8 +381,9 @@ async def test_llm_provider(
         raise ValueError("base_url and model are required")
     endpoint = clean_base if clean_base.endswith("/chat/completions") else f"{clean_base}/chat/completions"
     headers = {"Content-Type": "application/json"}
-    if api_key.strip():
-        headers["Authorization"] = f"Bearer {api_key.strip()}"
+    clean_key = _clean_secret(api_key)
+    if clean_key:
+        headers["Authorization"] = f"Bearer {clean_key}"
     payload = {
         "model": clean_model,
         "messages": [{"role": "user", "content": "ping"}],
@@ -286,8 +422,9 @@ def save_embedding_env(
         "EMBEDDING_BASE_URL": (base_url or "").strip(),
         "EMBEDDING_DIMS": str(int(dims)),
     }
-    if api_key.strip():
-        updates["EMBEDDING_API_KEY"] = api_key.strip()
+    clean_key = _clean_secret(api_key)
+    if clean_key:
+        updates["EMBEDDING_API_KEY"] = clean_key
     upsert_env_vars(env_path, updates)
 
     if cfg is not None:
@@ -295,8 +432,8 @@ def save_embedding_env(
         cfg.embedding_model = updates["EMBEDDING_MODEL"]
         cfg.embedding_base_url = updates["EMBEDDING_BASE_URL"]
         cfg.embedding_dims = int(dims)
-        if api_key.strip():
-            cfg.embedding_api_key = api_key.strip()
+        if clean_key:
+            cfg.embedding_api_key = clean_key
 
 
 def build_sanitized_diagnostics(

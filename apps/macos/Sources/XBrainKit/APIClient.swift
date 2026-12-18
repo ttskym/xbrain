@@ -712,6 +712,25 @@ public final class XBrainAPIClient: @unchecked Sendable {
         try await request(method: "PUT", path: "/api/v1/admin/config/llm/routes", body: body)
     }
 
+    public func upsertLLMProvider(name: String, body: LLMProviderUpsertRequest) async throws -> LLMConfigSummary {
+        let encoded = name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? name
+        return try await request(method: "PUT", path: "/api/v1/admin/config/llm/providers/\(encoded)", body: body)
+    }
+
+    public func deleteLLMProvider(name: String) async throws -> LLMConfigSummary {
+        let encoded = name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? name
+        return try await request(method: "DELETE", path: "/api/v1/admin/config/llm/providers/\(encoded)")
+    }
+
+    public func fetchProviderModels(_ body: ProviderModelsRequest) async throws -> [String] {
+        let res: ProviderModelsResponse = try await request(
+            method: "POST",
+            path: "/api/v1/admin/config/llm/providers/models",
+            body: body
+        )
+        return res.models
+    }
+
     public func testLLMConfig(_ body: LLMTestRequest) async throws -> LLMTestResponse {
         try await request(method: "POST", path: "/api/v1/admin/config/llm/test", body: body)
     }

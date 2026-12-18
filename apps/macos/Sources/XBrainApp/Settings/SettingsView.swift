@@ -57,28 +57,6 @@ public struct SettingsView: View {
     @State private var updateResult: UpdateCheckResult?
     @State private var toolsStatus: String?
 
-    // Models & Embedding state
-    @State private var llmProvider: String = "openai"
-    @State private var llmBaseURL: String = "https://api.openai.com/v1"
-    @State private var llmAPIKey: String = ""
-    @State private var llmDefaultModel: String = "gpt-4o-mini"
-    @State private var llmIngestModel: String = "gpt-4o-mini"
-    @State private var llmStatus: String?
-    @State private var llmOK: Bool = false
-    @State private var isBusyLLM: Bool = false
-    @State private var llmRoutes: [LLMRouteTarget] = []
-    @State private var llmProviders: [LLMProviderConfigItem] = []
-
-    @State private var embStatus: EmbeddingStatusResponse?
-    @State private var embProvider: String = "ollama"
-    @State private var embBaseURL: String = "http://127.0.0.1:11434"
-    @State private var embModel: String = "bge-m3"
-    @State private var embAPIKey: String = ""
-    @State private var embMessage: String?
-    @State private var embOK: Bool = false
-    @State private var isBusyEmb: Bool = false
-    @State private var reembedJob: ReembedJobStatus?
-
     public init(state: AppState, tabModel: SettingsTabModel) {
         self.state = state
         self.tabModel = tabModel
@@ -92,7 +70,7 @@ public struct SettingsView: View {
             case .connection:
                 connection
             case .models:
-                models
+                ModelSettingsSectionView(state: state)
             case .collection:
                 collection
             case .about:
@@ -103,7 +81,6 @@ public struct SettingsView: View {
         .fixedSize(horizontal: false, vertical: true)
         .onAppear {
             launchAtLogin = state.launchAtLoginEnabled
-            Task { await loadModelsAndEmbedding() }
         }
     }
 
@@ -215,143 +192,6 @@ public struct SettingsView: View {
         .formStyle(.grouped)
     }
 
-    private var models: some View {
-        Form {
-            Section(state.t("settings.models.llm_section")) {
-                Picker(state.t("settings.models.provider"), selection: $llmProvider) {
-                    Text("OpenAI").tag("openai")
-                    Text("DeepSeek").tag("deepseek")
-                    Text("DashScope (Qwen)").tag("dashscope")
-                    Text("Gemini").tag("gemini")
-                    Text("OpenRouter").tag("openrouter")
-                    Text("Ollama").tag("ollama")
-                }
-                TextField(state.t("settings.models.base_url"), text: $llmBaseURL)
-                SecureField(state.t("settings.models.api_key"), text: $llmAPIKey)
-                TextField(state.t("settings.models.default_model"), text: $llmDefaultModel)
-                TextField(state.t("settings.models.ingest_model"), text: $llmIngestModel)
-                HStack {
-                    Button(state.t("settings.models.test_llm")) {
-                        Task { await testLLM() }
-                    }
-                    .disabled(isBusyLLM)
-                    Button(state.t("settings.models.save_llm")) {
-                        Task { await saveLLM(asFallback: false) }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(isBusyLLM)
-                    Button(state.t("settings.models.save_fallback")) {
-                        Task { await saveLLM(asFallback: true) }
-                    }
-                    .disabled(isBusyLLM)
-                    if let llmStatus {
-                        Text(llmStatus)
-                            .font(.caption)
-                            .foregroundStyle(llmOK ? .green : .orange)
-                            .lineLimit(2)
-                    }
-                }
-                if !llmRoutes.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(state.t("settings.models.fallback_chain"))
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.secondary)
-                        ForEach(Array(llmRoutes.enumerated()), id: \.offset) { idx, route in
-                            HStack(spacing: 8) {
-                                Text(idx == 0 ? "1 \(state.t("settings.models.primary_badge"))" : "\(idx + 1) \(state.t("settings.models.fallback_badge"))")
-                                    .font(.caption2.weight(.semibold))
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background((idx == 0 ? Color.accentColor : Color.secondary).opacity(0.15))
-                                    .foregroundStyle(idx == 0 ? Color.accentColor : .secondary)
-                                    .clipShape(Capsule())
-                                Button {
-                                    selectRouteForEdit(route)
-                                } label: {
-                                    Text("\(route.provider) / \(route.model)")
-                                        .font(.caption.monospaced())
-                                }
-                                .buttonStyle(.plain)
-                                Spacer()
-                                Button {
-                                    Task { await moveRoute(at: idx, delta: -1) }
-                                } label: {
-                                    Image(systemName: "chevron.up")
-                                }
-                                .buttonStyle(.borderless)
-                                .disabled(isBusyLLM || idx == 0)
-                                Button {
-                                    Task { await moveRoute(at: idx, delta: 1) }
-                                } label: {
-                                    Image(systemName: "chevron.down")
-                                }
-                                .buttonStyle(.borderless)
-                                .disabled(isBusyLLM || idx == llmRoutes.count - 1)
-                                Button {
-                                    Task { await removeRoute(at: idx) }
-                                } label: {
-                                    Image(systemName: "trash")
-                                        .foregroundStyle(llmRoutes.count <= 1 ? Color.secondary.opacity(0.4) : Color.red)
-                                }
-                                .buttonStyle(.borderless)
-                                .disabled(isBusyLLM || llmRoutes.count <= 1)
-                            }
-                        }
-                    }
-                    .padding(.top, 4)
-                }
-            }
-
-            Section(state.t("settings.models.embedding_section")) {
-                if let fp = embStatus?.dbFingerprint {
-                    LabeledContent(state.t("settings.models.db_fingerprint")) {
-                        Text("\(fp.provider) / \(fp.model) (\(fp.dims)d)")
-                            .font(.caption.monospaced())
-                    }
-                }
-                if embStatus?.matched == false {
-                    Label(state.t("settings.models.mismatch_alert"), systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                }
-                Picker(state.t("settings.models.provider"), selection: $embProvider) {
-                    Text("Ollama (Local)").tag("ollama")
-                    Text("OpenAI Compatible").tag("openai_compatible")
-                }
-                TextField(state.t("settings.models.base_url"), text: $embBaseURL)
-                TextField(state.t("settings.models.model_name"), text: $embModel)
-                if embProvider == "openai_compatible" {
-                    SecureField(state.t("settings.models.api_key"), text: $embAPIKey)
-                }
-                HStack {
-                    Button(state.t("settings.models.test_embedding")) {
-                        Task { await testEmbedding() }
-                    }
-                    .disabled(isBusyEmb || reembedJob?.status == "running")
-                    Button(state.t("settings.models.reembed_btn")) {
-                        Task { await startReembed() }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(isBusyEmb || reembedJob?.status == "running")
-                }
-                if let job = reembedJob, job.status == "running" {
-                    let total = max(1, job.total)
-                    ProgressView(value: Double(job.processed), total: Double(total))
-                    Text(String(format: state.t("settings.models.reembed_running"), Int64(job.processed), Int64(job.total)))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                if let embMessage {
-                    Text(embMessage)
-                        .font(.caption)
-                        .foregroundStyle(embOK ? .green : .orange)
-                        .lineLimit(2)
-                }
-            }
-        }
-        .formStyle(.grouped)
-    }
-
     private var scannerExists: Bool {
         FileManager.default.fileExists(atPath: NSString(string: state.scannerScriptPath).expandingTildeInPath)
     }
@@ -383,7 +223,7 @@ public struct SettingsView: View {
     }
 
     private var shortVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0-alpha.9"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0-alpha.10"
     }
 
     private var versionSummary: String {
@@ -486,157 +326,6 @@ public struct SettingsView: View {
         } catch {
             connOK = false
             connStatus = "\(state.t("settings.conn.failed")): \(error.localizedDescription)"
-        }
-    }
-
-    private func loadModelsAndEmbedding() async {
-        if let summary = try? await state.apiClient.fetchLLMConfig() {
-            llmProviders = summary.providers
-            llmRoutes = summary.routes["default"] ?? []
-            if let primary = llmRoutes.first {
-                llmProvider = primary.provider
-                llmDefaultModel = primary.model
-                if let prov = summary.providers.first(where: { $0.name == primary.provider }) {
-                    llmBaseURL = prov.baseURL
-                }
-            }
-            if let ingest = summary.routes["bulk_ingest"]?.first {
-                llmIngestModel = ingest.model
-            }
-        }
-        if let emb = try? await state.apiClient.fetchEmbeddingStatus() {
-            embStatus = emb
-            reembedJob = emb.reembed
-            if let fp = emb.configuredFingerprint {
-                embProvider = fp.provider
-                embModel = fp.model
-            }
-        }
-    }
-
-    private func friendlyModelError(_ error: Error) -> String {
-        if case APIError.httpStatus(404, _) = error {
-            return state.t("settings.models.server_outdated_404")
-        }
-        return error.localizedDescription
-    }
-
-    private func testLLM() async {
-        isBusyLLM = true
-        defer { isBusyLLM = false }
-        do {
-            let res = try await state.apiClient.testLLMConfig(
-                LLMTestRequest(provider: llmProvider, baseURL: llmBaseURL, apiKey: llmAPIKey, model: llmDefaultModel)
-            )
-            llmOK = res.ok
-            llmStatus = "OK (\(Int(res.latencyMS))ms)"
-        } catch {
-            llmOK = false
-            llmStatus = friendlyModelError(error)
-        }
-    }
-
-    private func saveLLM(asFallback: Bool = false) async {
-        isBusyLLM = true
-        defer { isBusyLLM = false }
-        do {
-            let summary = try await state.apiClient.updateLLMConfig(
-                LLMConfigUpdateRequest(
-                    provider: llmProvider,
-                    baseURL: llmBaseURL,
-                    apiKey: llmAPIKey,
-                    defaultModel: llmDefaultModel,
-                    ingestModel: llmIngestModel,
-                    asFallback: asFallback
-                )
-            )
-            llmProviders = summary.providers
-            llmRoutes = summary.routes["default"] ?? []
-            llmOK = true
-            llmStatus = state.t("settings.models.saved")
-        } catch {
-            llmOK = false
-            llmStatus = friendlyModelError(error)
-        }
-    }
-
-    private func selectRouteForEdit(_ route: LLMRouteTarget) {
-        llmProvider = route.provider
-        llmDefaultModel = route.model
-        if let prov = llmProviders.first(where: { $0.name == route.provider }) {
-            llmBaseURL = prov.baseURL
-        }
-    }
-
-    private func moveRoute(at index: Int, delta: Int) async {
-        let target = index + delta
-        guard llmRoutes.indices.contains(index), llmRoutes.indices.contains(target) else { return }
-        var updated = llmRoutes
-        updated.swapAt(index, target)
-        await persistRouteChain(updated)
-    }
-
-    private func removeRoute(at index: Int) async {
-        guard llmRoutes.count > 1, llmRoutes.indices.contains(index) else { return }
-        var updated = llmRoutes
-        updated.remove(at: index)
-        await persistRouteChain(updated)
-    }
-
-    private func persistRouteChain(_ updated: [LLMRouteTarget]) async {
-        isBusyLLM = true
-        defer { isBusyLLM = false }
-        do {
-            let summary = try await state.apiClient.updateLLMRoutes(
-                LLMRoutesUpdateRequest(defaultRoutes: updated)
-            )
-            llmProviders = summary.providers
-            llmRoutes = summary.routes["default"] ?? updated
-            llmOK = true
-            llmStatus = state.t("settings.models.saved")
-        } catch {
-            llmOK = false
-            llmStatus = friendlyModelError(error)
-        }
-    }
-
-    private func testEmbedding() async {
-        isBusyEmb = true
-        defer { isBusyEmb = false }
-        do {
-            let res = try await state.apiClient.testEmbeddingConfig(
-                EmbeddingConfigRequest(provider: embProvider, model: embModel, baseURL: embBaseURL, apiKey: embAPIKey)
-            )
-            embOK = res.ok
-            embMessage = "OK (\(res.dims)d, \(Int(res.latencyMS))ms)"
-        } catch {
-            embOK = false
-            embMessage = friendlyModelError(error)
-        }
-    }
-
-    private func startReembed() async {
-        isBusyEmb = true
-        defer { isBusyEmb = false }
-        do {
-            reembedJob = try await state.apiClient.startReembed(
-                EmbeddingConfigRequest(provider: embProvider, model: embModel, baseURL: embBaseURL, apiKey: embAPIKey)
-            )
-            while reembedJob?.status == "running" {
-                try? await Task.sleep(nanoseconds: 500_000_000)
-                reembedJob = try await state.apiClient.fetchReembedStatus()
-            }
-            if reembedJob?.status == "completed" {
-                embOK = true
-                embMessage = String(format: state.t("settings.models.reembed_done"), Int64(reembedJob?.processed ?? 0))
-                embStatus = try? await state.apiClient.fetchEmbeddingStatus()
-            } else if let err = reembedJob?.error {
-                embOK = false
-                embMessage = err
-            }
-        } catch {
-            embOK = false
-            embMessage = error.localizedDescription
         }
     }
 

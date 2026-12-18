@@ -150,18 +150,62 @@ def test_admin_config_llm_and_diagnostics_endpoints(tmp_path: Path, monkeypatch:
         {"provider": "openai", "model": "gpt-4o-mini"},
     ]
 
-    # Reorder and trim route chain via PUT /config/llm/routes
+    # Reorder and trim route chain via PUT /config/llm/routes with sync_bulk_ingest=True
     reorder_res = client.put(
         "/api/v1/admin/config/llm/routes",
         json={
             "default": [
                 {"provider": "openai", "model": "gpt-4o-mini"},
                 {"provider": "deepseek", "model": "deepseek-chat"},
-            ]
+            ],
+            "sync_bulk_ingest": True,
         },
     )
     assert reorder_res.status_code == 200
     assert reorder_res.json()["routes"]["default"][0]["provider"] == "openai"
+    assert reorder_res.json()["routes"]["bulk_ingest"] == reorder_res.json()["routes"]["default"]
+
+    # Upsert custom provider, list models via /v1/models, and delete unused provider
+    up_res = client.put(
+        "/api/v1/admin/config/llm/providers/my_relay",
+        json={
+            "base_url": "https://relay.example.com/v1",
+            "api_key": "  sk-relay-secret-1234\n",
+            "currency": "CNY",
+        },
+    )
+    assert up_res.status_code == 200
+    assert any(p["name"] == "my_relay" and p["has_key"] for p in up_res.json()["providers"])
+    assert "MY_RELAY_API_KEY=sk-relay-secret-1234" in env_path.read_text(encoding="utf-8")
+
+    respx.get("https://relay.example.com/v1/models").mock(
+        return_value=httpx.Response(200, json={"data": [{"id": "qwen-max"}, {"id": "deepseek-v3"}]})
+    )
+    models_res = client.post("/api/v1/admin/config/llm/providers/models", json={"provider": "my_relay"})
+    assert models_res.status_code == 200
+    assert models_res.json()["models"] == ["deepseek-v3", "qwen-max"]
+
+    del_res = client.delete("/api/v1/admin/config/llm/providers/my_relay")
+    assert del_res.status_code == 200
+    assert not any(p["name"] == "my_relay" for p in del_res.json()["providers"])
+
+    # Secret scrubbing on 502 probe errors (newline-padded key must never leak in error detail)
+    dirty_key = "sk-leakcheck-secret-9999\n"
+    respx.post("https://relay.example.com/v1/embeddings").mock(
+        side_effect=RuntimeError(f"Illegal header value b'Bearer {dirty_key}'")
+    )
+    emb_err = client.post(
+        "/api/v1/admin/embedding/test",
+        json={
+            "provider": "openai_compatible",
+            "base_url": "https://relay.example.com/v1",
+            "api_key": dirty_key,
+            "model": "text-embedding-v4",
+        },
+    )
+    assert emb_err.status_code == 502
+    assert "sk-leakcheck-secret-9999" not in emb_err.json()["detail"]
 
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("MY_RELAY_API_KEY", raising=False)

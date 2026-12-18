@@ -1956,6 +1956,11 @@ public struct LLMProviderConfigItem: Codable, Equatable, Identifiable, Sendable 
 public struct LLMRouteTarget: Codable, Equatable, Sendable {
     public let provider: String
     public let model: String
+
+    public init(provider: String, model: String) {
+        self.provider = provider
+        self.model = model
+    }
 }
 
 public struct LLMConfigSummary: Codable, Equatable, Sendable {
@@ -2001,16 +2006,65 @@ public struct LLMConfigUpdateRequest: Codable, Equatable, Sendable {
 public struct LLMRoutesUpdateRequest: Codable, Equatable, Sendable {
     public let defaultRoutes: [LLMRouteTarget]
     public let bulkIngestRoutes: [LLMRouteTarget]?
+    public let syncBulkIngest: Bool
 
     enum CodingKeys: String, CodingKey {
         case defaultRoutes = "default"
         case bulkIngestRoutes = "bulk_ingest"
+        case syncBulkIngest = "sync_bulk_ingest"
     }
 
-    public init(defaultRoutes: [LLMRouteTarget], bulkIngestRoutes: [LLMRouteTarget]? = nil) {
+    public init(
+        defaultRoutes: [LLMRouteTarget],
+        bulkIngestRoutes: [LLMRouteTarget]? = nil,
+        syncBulkIngest: Bool = false
+    ) {
         self.defaultRoutes = defaultRoutes
         self.bulkIngestRoutes = bulkIngestRoutes
+        self.syncBulkIngest = syncBulkIngest
     }
+}
+
+public struct LLMProviderUpsertRequest: Codable, Equatable, Sendable {
+    public let baseURL: String
+    public let apiKey: String
+    public let currency: String
+    public let proxy: String?
+
+    enum CodingKeys: String, CodingKey {
+        case baseURL = "base_url"
+        case apiKey = "api_key"
+        case currency, proxy
+    }
+
+    public init(baseURL: String, apiKey: String = "", currency: String = "USD", proxy: String? = nil) {
+        self.baseURL = baseURL
+        self.apiKey = apiKey
+        self.currency = currency
+        self.proxy = proxy
+    }
+}
+
+public struct ProviderModelsRequest: Codable, Equatable, Sendable {
+    public let provider: String
+    public let baseURL: String
+    public let apiKey: String
+
+    enum CodingKeys: String, CodingKey {
+        case provider
+        case baseURL = "base_url"
+        case apiKey = "api_key"
+    }
+
+    public init(provider: String = "", baseURL: String = "", apiKey: String = "") {
+        self.provider = provider
+        self.baseURL = baseURL
+        self.apiKey = apiKey
+    }
+}
+
+public struct ProviderModelsResponse: Codable, Equatable, Sendable {
+    public let models: [String]
 }
 
 public struct LLMTestRequest: Codable, Equatable, Sendable {

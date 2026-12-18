@@ -15,12 +15,16 @@ from xbrain import API_VERSION, __version__
 from xbrain.config import probe_storage_health, resolve_config_path
 from xbrain.config_service import (
     build_sanitized_diagnostics,
+    delete_llm_provider,
+    fetch_provider_models,
     get_llm_config_summary,
     save_embedding_env,
     save_llm_config,
     save_llm_routes,
     test_llm_provider,
+    upsert_llm_provider,
 )
+from xbrain.text_utils import scrub_secrets
 from xbrain.consolidation_service import ConsolidationError, ConsolidationService
 from xbrain.embedder import HotSwappableEmbedder, build_embedder
 from xbrain.policy import deep_merge_policy, detect_git_remote, parse_policy_dict, save_policy_config
@@ -225,6 +229,21 @@ class AdminLLMConfigUpdateReq(BaseModel):
 class AdminLLMRoutesUpdateReq(BaseModel):
     default: list[dict[str, str]]
     bulk_ingest: list[dict[str, str]] | None = None
+    sync_bulk_ingest: bool = False
+
+
+class AdminLLMProviderUpsertReq(BaseModel):
+    base_url: str
+    api_key: str = ""
+    api_key_env: str = ""
+    currency: str = "USD"
+    proxy: str | None = None
+
+
+class AdminProviderModelsReq(BaseModel):
+    provider: str = ""
+    base_url: str = ""
+    api_key: str = ""
 
 
 class AdminLLMTestReq(BaseModel):
@@ -1456,7 +1475,7 @@ def create_admin_router(get_rt: Callable[[str], Any]) -> APIRouter:
         try:
             return await ReembedService.probe_target(candidate)
         except Exception as exc:
-            raise HTTPException(status_code=502, detail=f"Embedding probe failed: {exc}") from exc
+            raise HTTPException(status_code=502, detail=scrub_secrets(f"Embedding probe failed: {exc}")) from exc
 
     @router.post("/embedding/reembed")
     async def admin_embedding_reembed(req: AdminEmbeddingConfigReq) -> dict[str, Any]:
@@ -1500,7 +1519,7 @@ def create_admin_router(get_rt: Callable[[str], Any]) -> APIRouter:
         except RuntimeError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         except Exception as exc:
-            raise HTTPException(status_code=502, detail=f"Embedding probe failed: {exc}") from exc
+            raise HTTPException(status_code=502, detail=scrub_secrets(f"Embedding probe failed: {exc}")) from exc
 
     @router.get("/embedding/reembed/status")
     async def admin_embedding_reembed_status() -> dict[str, Any]:
@@ -1564,9 +1583,78 @@ def create_admin_router(get_rt: Callable[[str], Any]) -> APIRouter:
                 router_obj,
                 default_routes=req.default,
                 ingest_routes=req.bulk_ingest,
+                sync_bulk_ingest=req.sync_bulk_ingest,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.put("/config/llm/providers/{name}")
+    async def admin_upsert_llm_provider(name: str, req: AdminLLMProviderUpsertReq) -> dict[str, Any]:
+        try:
+            router_obj = get_rt("router")
+        except RuntimeError:
+            router_obj = None
+        try:
+            models_path = get_rt("models_path")
+        except RuntimeError:
+            models_path = resolve_config_path("models.yaml")
+        try:
+            env_path = get_rt("env_path")
+        except RuntimeError:
+            env_path = resolve_config_path(".env")
+        try:
+            return upsert_llm_provider(
+                models_path,
+                env_path,
+                router_obj,
+                name=name,
+                base_url=req.base_url,
+                api_key=req.api_key,
+                api_key_env=req.api_key_env or None,
+                currency=req.currency,
+                proxy=req.proxy,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.delete("/config/llm/providers/{name}")
+    async def admin_delete_llm_provider(name: str) -> dict[str, Any]:
+        try:
+            router_obj = get_rt("router")
+        except RuntimeError:
+            router_obj = None
+        try:
+            models_path = get_rt("models_path")
+        except RuntimeError:
+            models_path = resolve_config_path("models.yaml")
+        try:
+            return delete_llm_provider(models_path, router_obj, name=name)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.post("/config/llm/providers/models")
+    async def admin_list_provider_models(req: AdminProviderModelsReq) -> dict[str, Any]:
+        resolved_base = req.base_url.strip()
+        resolved_key = req.api_key.strip()
+        if req.provider.strip():
+            try:
+                router_obj = get_rt("router")
+                prov_cfg = getattr(router_obj, "providers_by_name", {}).get(req.provider.strip()) or {}
+                if not resolved_base:
+                    resolved_base = str(prov_cfg.get("base_url") or "").strip()
+                if not resolved_key:
+                    env_name = str(prov_cfg.get("api_key_env") or "").strip()
+                    if env_name:
+                        resolved_key = os.environ.get(env_name, "").strip()
+            except RuntimeError:
+                pass
+        try:
+            models = await fetch_provider_models(base_url=resolved_base, api_key=resolved_key)
+            return {"models": models}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=scrub_secrets(f"Failed to fetch models: {exc}")) from exc
 
     @router.post("/config/llm/test")
     async def admin_test_llm_config(req: AdminLLMTestReq) -> dict[str, Any]:
@@ -1589,7 +1677,7 @@ def create_admin_router(get_rt: Callable[[str], Any]) -> APIRouter:
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except Exception as exc:
-            raise HTTPException(status_code=502, detail=f"LLM probe failed: {exc}") from exc
+            raise HTTPException(status_code=502, detail=scrub_secrets(f"LLM probe failed: {exc}")) from exc
 
     @router.get("/diagnostics/export")
     async def admin_export_diagnostics() -> dict[str, Any]:
