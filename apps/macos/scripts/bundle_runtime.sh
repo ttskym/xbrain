@@ -94,14 +94,22 @@ cp "$REPO_ROOT/policy.yaml" "$OUT_DIR/python/share/xbrain/policy.yaml"
 find "$OUT_DIR/python" -type d -name "__pycache__" -prune -exec rm -rf {} + || true
 find "$OUT_DIR/python" -type d -name "tests" -prune -exec rm -rf {} + || true
 
-echo "==> Bundling PostgreSQL 16 + pgvector from $PG_PREFIX..."
+echo "==> Bundling PostgreSQL + pgvector from $PG_PREFIX..."
+PG_REAL_PREFIX="$(cd "$PG_PREFIX" && pwd -P)"
+PG_CELLAR_VER="$(basename "$PG_REAL_PREFIX")"
+PG_CELLAR_FORMULA="$(basename "$(dirname "$PG_REAL_PREFIX")")"
+PG_CELLAR_DIR="$OUT_DIR/postgres/Cellar/$PG_CELLAR_FORMULA/$PG_CELLAR_VER"
+mkdir -p "$PG_CELLAR_DIR/bin"
+ln -sfn "../../../lib" "$PG_CELLAR_DIR/lib"
+
 for bin_name in initdb postgres pg_ctl pg_isready psql pg_dump createdb; do
-  cp "$PG_PREFIX/bin/$bin_name" "$OUT_DIR/postgres/bin/$bin_name"
-  chmod +x "$OUT_DIR/postgres/bin/$bin_name"
+  cp "$PG_PREFIX/bin/$bin_name" "$PG_CELLAR_DIR/bin/$bin_name"
+  chmod +x "$PG_CELLAR_DIR/bin/$bin_name"
+  ln -sfn "../Cellar/$PG_CELLAR_FORMULA/$PG_CELLAR_VER/bin/$bin_name" "$OUT_DIR/postgres/bin/$bin_name"
 done
 
 PG_LIB_SUB="$(find -L "$PG_PREFIX/lib" -maxdepth 1 -type d -name "postgresql*" 2>/dev/null | head -n 1 || true)"
-PG_LIB_DIRNAME="postgresql"
+PG_LIB_DIRNAME="$PG_CELLAR_FORMULA"
 if [[ -n "$PG_LIB_SUB" ]]; then
   cp -R "$PG_LIB_SUB" "$OUT_DIR/postgres/lib/$PG_LIB_DIRNAME"
   rm -rf "$OUT_DIR/postgres/lib/$PG_LIB_DIRNAME/pgxs"
@@ -110,7 +118,7 @@ mkdir -p "$OUT_DIR/postgres/lib/$PG_LIB_DIRNAME"
 cp -f "$VECTOR_SO" "$OUT_DIR/postgres/lib/$PG_LIB_DIRNAME/$(basename "$VECTOR_SO")"
 
 PG_SHARE_SUB="$(find -L "$PG_PREFIX/share" -maxdepth 1 -type d -name "postgresql*" 2>/dev/null | head -n 1 || true)"
-PG_SHARE_DIRNAME="postgresql"
+PG_SHARE_DIRNAME="$PG_CELLAR_FORMULA"
 if [[ -n "$PG_SHARE_SUB" ]]; then
   cp -R "$PG_SHARE_SUB" "$OUT_DIR/postgres/share/$PG_SHARE_DIRNAME"
 fi
@@ -167,7 +175,7 @@ relocate_macho() {
   done
 }
 
-for b in "$OUT_DIR/postgres/bin/"*; do
+for b in "$PG_CELLAR_DIR/bin/"*; do
   relocate_macho "$b" "@loader_path/../lib" "$PG_PREFIX/bin"
 done
 for s in "$OUT_DIR/postgres/lib/$PG_LIB_DIRNAME/"*.so "$OUT_DIR/postgres/lib/$PG_LIB_DIRNAME/"*.dylib; do
@@ -219,18 +227,17 @@ print("Dylib completeness audit passed: 0 missing/unrelocated dependencies.")
 PYEOF
 
 echo "==> Smoke-testing bundled initdb, postgres, pgvector & xbrain.server..."
-"$OUT_DIR/postgres/bin/initdb" \
-  -L "$OUT_DIR/postgres/share/postgresql" \
+TZ=Asia/Shanghai "$OUT_DIR/postgres/bin/initdb" \
   -D "$TMP_DL/pgdata_smoke" \
   -U xbrain \
   --encoding=UTF8 \
   --auth=trust \
   --no-sync >/dev/null
 
-"$OUT_DIR/postgres/bin/pg_ctl" \
+TZ=Asia/Shanghai "$OUT_DIR/postgres/bin/pg_ctl" \
   -D "$TMP_DL/pgdata_smoke" \
   -l "$TMP_DL/pg.log" \
-  -o "-h 127.0.0.1 -p 15499 -k '$TMP_DL' -c dynamic_library_path='$OUT_DIR/postgres/lib/postgresql:\$libdir' -c extension_control_path='$OUT_DIR/postgres/share/postgresql:\$system'" \
+  -o "-h 127.0.0.1 -p 15499 -k '$TMP_DL'" \
   -w start
 
 "$OUT_DIR/postgres/bin/psql" -h 127.0.0.1 -p 15499 -U xbrain -d postgres -c "CREATE DATABASE xbrain;" >/dev/null

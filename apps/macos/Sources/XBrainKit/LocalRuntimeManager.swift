@@ -34,8 +34,6 @@ public struct LocalRuntimePaths: Equatable, Sendable {
     }
 
     public var pgBinDir: URL { runtimeRoot.appendingPathComponent("postgres/bin", isDirectory: true) }
-    public var pgLibDir: URL { runtimeRoot.appendingPathComponent("postgres/lib/postgresql", isDirectory: true) }
-    public var pgShareDir: URL { runtimeRoot.appendingPathComponent("postgres/share/postgresql", isDirectory: true) }
     public var initdb: URL { pgBinDir.appendingPathComponent("initdb") }
     public var pgCtl: URL { pgBinDir.appendingPathComponent("pg_ctl") }
     public var postgres: URL { pgBinDir.appendingPathComponent("postgres") }
@@ -251,7 +249,6 @@ public final class LocalRuntimeManager: @unchecked Sendable {
                 try runCommandSync(
                     executable: paths.initdb,
                     arguments: [
-                        "-L", paths.pgShareDir.path,
                         "-D", paths.pgDataDir.path,
                         "-U", "xbrain",
                         "--encoding=UTF8",
@@ -267,7 +264,7 @@ public final class LocalRuntimeManager: @unchecked Sendable {
                 arguments: [
                     "-D", paths.pgDataDir.path,
                     "-l", paths.pgLogFile.path,
-                    "-o", "-h 127.0.0.1 -p \(pgPort) -k '\(paths.runDir.path)' -c dynamic_library_path='\(paths.pgLibDir.path):$libdir' -c extension_control_path='\(paths.pgShareDir.path):$system'",
+                    "-o", "-h 127.0.0.1 -p \(pgPort) -k '\(paths.runDir.path)'",
                     "-w", "start",
                 ]
             )
