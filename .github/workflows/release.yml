@@ -20,6 +20,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Install PostgreSQL and pgvector
         run: |
@@ -76,12 +78,38 @@ jobs:
               exit 1
             fi
           fi
+          PREV_TAG="$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)"
+          if [[ -n "$PREV_TAG" ]]; then
+            CHANGES_MD="$(git log "${PREV_TAG}..HEAD" --pretty=format:"- %s (%h)")"
+          else
+            CHANGES_MD="$(git log -n 10 --pretty=format:"- %s (%h)")"
+          fi
+          cat > apps/macos/dist/release_notes.md <<EOF
+## xBrain ${TAG} (macOS Apple Silicon)
+
+### What's Changed
+${CHANGES_MD}
+
+### First-Run Install Note (Ad-hoc Signed Alpha)
+1. Drag \`xBrain.app\` into \`/Applications\`.
+2. On first launch, if macOS Gatekeeper prompts, open **System Settings → Privacy & Security → Open Anyway**.
+3. Fallback if macOS reports the app is damaged:
+   \`\`\`bash
+   xattr -cr /Applications/xBrain.app
+   \`\`\`
+EOF
+          NOTES_HTML="$(python3 -c '
+import html, sys
+lines = [l[2:] for l in sys.stdin.read().splitlines() if l.startswith("- ")]
+print("<h3>What'\''s Changed</h3><ul>" + "".join(f"<li>{html.escape(l)}</li>" for l in lines) + "</ul>")
+' <<< "$CHANGES_MD")"
           python3 apps/macos/scripts/generate_appcast.py \
             --version "$VERSION" \
             --build "${{ github.run_number }}" \
             --dmg-path "$DMG_PATH" \
             --download-url "$DL_URL" \
             --ed-signature "$ED_SIG" \
+            --notes "$NOTES_HTML" \
             --output "apps/macos/dist/appcast.xml"
 
       - name: Publish GitHub Release
@@ -90,16 +118,7 @@ jobs:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: xBrain ${{ steps.meta.outputs.tag }}
           prerelease: ${{ steps.meta.outputs.is_prerelease }}
-          body: |
-            ## xBrain ${{ steps.meta.outputs.tag }} (macOS Apple Silicon)
-
-            ### First-Run Install Note (Ad-hoc Signed Alpha)
-            1. Drag `xBrain.app` into `/Applications`.
-            2. On first launch, if macOS Gatekeeper prompts, open **System Settings → Privacy & Security → Open Anyway**.
-            3. Fallback if macOS reports the app is damaged:
-               ```bash
-               xattr -cr /Applications/xBrain.app
-               ```
+          body_path: apps/macos/dist/release_notes.md
           files: |
             apps/macos/dist/xBrain-${{ steps.meta.outputs.version }}-macos-arm64.dmg
             apps/macos/dist/xBrain-${{ steps.meta.outputs.version }}-macos-arm64.dmg.sha256
