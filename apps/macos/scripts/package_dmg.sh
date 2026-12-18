@@ -15,7 +15,7 @@ if [[ ! -d "$APP_DIR" ]]; then
   exit 1
 fi
 
-VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_DIR/Contents/Info.plist" 2>/dev/null || echo '0.1.0-alpha.11')"
+VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_DIR/Contents/Info.plist" 2>/dev/null || echo '0.1.0-alpha.12')"
 ARCH="$(uname -m)"
 DMG_NAME="xBrain-${VERSION}-macos-${ARCH}.dmg"
 DMG_PATH="$DIST_DIR/$DMG_NAME"

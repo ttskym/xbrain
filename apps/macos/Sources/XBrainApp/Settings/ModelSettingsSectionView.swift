@@ -18,6 +18,7 @@ struct ModelSettingsSectionView: View {
     @State private var defaultRoutes: [LLMRouteTarget] = []
     @State private var ingestRoutes: [LLMRouteTarget] = []
     @State private var separateIngest: Bool = false
+    @State private var activeChainTab: Int = 0
     @State private var routeProvider: String = ""
     @State private var routeModel: String = ""
     @State private var fetchedModels: [String] = []
@@ -113,8 +114,30 @@ struct ModelSettingsSectionView: View {
         }
     }
 
+    private var isEditingIngest: Bool { separateIngest && activeChainTab == 1 }
+
     private var routeChainSection: some View {
         Section(state.t("settings.models.route_chain")) {
+            Toggle(state.t("settings.models.separate_ingest"), isOn: $separateIngest)
+                .onChange(of: separateIngest) { _, on in
+                    if !on {
+                        activeChainTab = 0
+                        ingestRoutes = defaultRoutes
+                        Task { await persistRoutes() }
+                    }
+                }
+
+            if separateIngest {
+                Picker("", selection: $activeChainTab) {
+                    Text(state.t("settings.models.chain_default")).tag(0)
+                    Text(state.t("settings.models.chain_ingest")).tag(1)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
+
+            routeListView(routes: isEditingIngest ? ingestRoutes : defaultRoutes, isIngest: isEditingIngest)
+
             if !providers.isEmpty {
                 Picker(state.t("settings.models.provider"), selection: $routeProvider) {
                     ForEach(providers) { p in Text(p.name).tag(p.name) }
@@ -129,31 +152,22 @@ struct ModelSettingsSectionView: View {
                     .menuStyle(.borderlessButton)
                     .frame(width: 24)
                 }
-                Button(state.t("settings.models.fetch_models")) { Task { await fetchModels() } }
-                    .disabled(isBusyLLM || routeProvider.isEmpty)
+                Button { Task { await fetchModels() } } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .buttonStyle(.borderless)
+                .help(state.t("settings.models.fetch_models"))
+                .disabled(isBusyLLM || routeProvider.isEmpty)
             }
             HStack {
                 Button(state.t("settings.models.test_llm")) { Task { await testRouteCandidate() } }
                     .disabled(isBusyLLM || routeProvider.isEmpty || routeModel.isEmpty)
-                Button(state.t("settings.models.add_to_chain")) { Task { await appendRoute(toIngest: false) } }
+                Button(state.t("settings.models.add_to_current_chain")) { Task { await appendRoute(toIngest: isEditingIngest) } }
                     .buttonStyle(.borderedProminent)
                     .disabled(isBusyLLM || routeProvider.isEmpty || routeModel.isEmpty)
                 if let llmStatus {
                     Text(llmStatus).font(.caption).foregroundStyle(llmOK ? .green : .orange).lineLimit(2)
                 }
-            }
-            routeListView(routes: defaultRoutes, isIngest: false)
-
-            Toggle(state.t("settings.models.separate_ingest"), isOn: $separateIngest)
-            if separateIngest {
-                HStack {
-                    Text(state.t("settings.models.ingest_chain")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                    Spacer()
-                    Button(state.t("settings.models.add_to_chain")) { Task { await appendRoute(toIngest: true) } }
-                        .controlSize(.small)
-                        .disabled(isBusyLLM || routeProvider.isEmpty || routeModel.isEmpty)
-                }
-                routeListView(routes: ingestRoutes, isIngest: true)
             }
         }
     }
@@ -330,9 +344,9 @@ struct ModelSettingsSectionView: View {
     private func appendRoute(toIngest: Bool) async {
         let entry = LLMRouteTarget(provider: routeProvider, model: routeModel.trimmingCharacters(in: .whitespacesAndNewlines))
         if toIngest {
-            ingestRoutes.append(entry)
+            if !ingestRoutes.contains(entry) { ingestRoutes.append(entry) }
         } else {
-            defaultRoutes.append(entry)
+            if !defaultRoutes.contains(entry) { defaultRoutes.append(entry) }
             if !separateIngest { ingestRoutes = defaultRoutes }
         }
         await persistRoutes()

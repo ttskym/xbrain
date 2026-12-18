@@ -93,7 +93,7 @@ public final class AppState {
         }
     }
     public var serverCompatibility: ServerCompatibilityStatus {
-        let clientVer = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0-alpha.11"
+        let clientVer = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0-alpha.12"
         return ServerVersionCompatibility.evaluate(
             serverVersion: overview?.serverVersion,
             apiVersion: overview?.apiVersion,
