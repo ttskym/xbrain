@@ -6,13 +6,13 @@
     <description>xBrain macOS updates</description>
     <language>en</language>
     <item>
-      <title>xBrain 0.1.0-alpha.7</title>
-      <pubDate>Fri, 18 Dec 2026 02:17:12 GMT</pubDate>
-      <sparkle:version>8</sparkle:version>
-      <sparkle:shortVersionString>0.1.0-alpha.7</sparkle:shortVersionString>
+      <title>xBrain 0.1.0-alpha.8</title>
+      <pubDate>Fri, 18 Dec 2026 02:49:43 GMT</pubDate>
+      <sparkle:version>9</sparkle:version>
+      <sparkle:shortVersionString>0.1.0-alpha.8</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
       <sparkle:channel>alpha</sparkle:channel>
-      <enclosure url="https://github.com/ttskym/xbrain/releases/download/v0.1.0-alpha.7/xBrain-0.1.0-alpha.7-macos-arm64.dmg" length="201536501" type="application/octet-stream" sparkle:edSignature="wjEdEhmFBsKvbpLxDlKzc8NOYa8LkkjYBDW84U+RjXMOheHu0LFnM1NZC6VDEIH6HcmoAKgj7LY8Cq9GRAI4BA==" />
+      <enclosure url="https://github.com/ttskym/xbrain/releases/download/v0.1.0-alpha.8/xBrain-0.1.0-alpha.8-macos-arm64.dmg" length="207940542" type="application/octet-stream" sparkle:edSignature="JAFEnx1m7+Vz17LfQXwU1aY/tC1hwblvZTCeQXsu3pyatNDUkTkI8e9Fua9pMNDridl9e1vDsqDEwShiVcrNAg==" />
     </item>
   </channel>
 </rss>
