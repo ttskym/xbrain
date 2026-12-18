@@ -55,7 +55,7 @@ if [[ "$(shasum -a 256 "$RULES_SRC" | cut -d' ' -f1)" != "$(shasum -a 256 "$APP_
   exit 1
 fi
 
-APP_VERSION="${XBRAIN_VERSION:-0.1.0-alpha.10}"
+APP_VERSION="${XBRAIN_VERSION:-0.1.0-alpha.11}"
 APP_BUILD="${XBRAIN_BUILD_NUMBER:-1}"
 APPCAST_URL="${XBRAIN_APPCAST_URL:-https://raw.githubusercontent.com/ttskym/xbrain/gh-pages/appcast.xml}"
 SPARKLE_ED_KEY="${SPARKLE_PUBLIC_ED_KEY:-}"

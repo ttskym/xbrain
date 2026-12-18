@@ -112,12 +112,20 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate, NSToolb
         guard let win = window, let contentView = win.contentView else { return }
         contentView.layoutSubtreeIfNeeded()
         let fitting = contentView.fittingSize
-        let targetContentSize = NSSize(width: max(500, fitting.width), height: max(180, fitting.height))
+        let visibleFrame = win.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
+        let maxContentHeight = min(620, (visibleFrame?.height ?? 760) - 140)
+        let targetContentSize = NSSize(
+            width: max(500, fitting.width),
+            height: min(max(180, fitting.height), maxContentHeight)
+        )
         let newFrameSize = win.frameRect(forContentRect: NSRect(origin: .zero, size: targetContentSize)).size
 
         var frame = win.frame
         frame.origin.y += frame.height - newFrameSize.height
         frame.size = newFrameSize
+        if let vf = visibleFrame {
+            frame.origin.y = max(vf.minY + 12, frame.origin.y)
+        }
         win.setFrame(frame, display: true, animate: animate)
     }
 }

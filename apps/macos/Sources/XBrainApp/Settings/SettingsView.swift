@@ -66,19 +66,17 @@ public struct SettingsView: View {
         Group {
             switch tabModel.selectedTab {
             case .general:
-                general
+                general.frame(width: 520).fixedSize(horizontal: false, vertical: true)
             case .connection:
-                connection
+                connection.frame(width: 520).fixedSize(horizontal: false, vertical: true)
             case .models:
-                ModelSettingsSectionView(state: state)
+                ModelSettingsSectionView(state: state).frame(width: 560, height: 560)
             case .collection:
-                collection
+                collection.frame(width: 520).fixedSize(horizontal: false, vertical: true)
             case .about:
-                about
+                about.frame(width: 520).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .frame(width: 520)
-        .fixedSize(horizontal: false, vertical: true)
         .onAppear {
             launchAtLogin = state.launchAtLoginEnabled
         }
@@ -223,7 +221,7 @@ public struct SettingsView: View {
     }
 
     private var shortVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0-alpha.10"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0-alpha.11"
     }
 
     private var versionSummary: String {
