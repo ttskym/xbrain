@@ -149,6 +149,8 @@ public enum L10n {
         "truths.confirm.rollback.msg": ("将用历史版本 v%d 的内容覆盖当前真值（原内容会保留在历史记录中）。", "This will replace the current truth content with v%d (the current version will remain in history)."),
         "stm.confirm.delete.title": ("确认删除工作现场？", "Delete Working Context?"),
         "stm.confirm.delete.msg": ("删除后将永久移除该工作现场，且无法撤销。", "This will permanently delete this working context and cannot be undone."),
+        "explorer.confirm.delete_memory.title": ("确认永久删除该条经验？", "Permanently Delete Memory?"),
+        "explorer.confirm.delete_memory.msg": ("删除后将从记忆库中物理移除该条记录，且无法撤销。", "This will permanently remove this memory from the database and cannot be undone."),
         "stm.confirm.gc.title": ("确认执行回收（GC）？", "Run Garbage Collection?"),
         "stm.confirm.gc.msg": ("将批量结算并清理已过期的工作现场记录。", "This will settle and purge expired working context records."),
         "stm.run_gc": ("执行回收", "Run GC"),

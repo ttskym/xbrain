@@ -198,7 +198,10 @@ public struct ExplorerNodeDetailView: View {
                 onLoadMore: {
                     Task { await loadMoreMemories(currentCount: combinedMemories.count) }
                 },
-                onMoveItem: onMoveItem
+                onMoveItem: onMoveItem,
+                onDeleteMemory: { mem in
+                    Task { await deleteMemory(mem) }
+                }
             )
         case .working:
             if detail.shortTermMemories.isEmpty && detail.backlogItems.isEmpty {
@@ -308,6 +311,16 @@ public struct ExplorerNodeDetailView: View {
         defer { isLoadingEvents = false }
         do {
             events = try await state.apiClient.listEvents(days: 30, scope: scope)
+        } catch {
+            errorBanner = error.localizedDescription
+        }
+    }
+
+    private func deleteMemory(_ mem: MemoryEntry) async {
+        do {
+            try await state.apiClient.deleteMemory(id: mem.id)
+            extraMemories.removeAll { $0.id == mem.id }
+            onRefresh()
         } catch {
             errorBanner = error.localizedDescription
         }

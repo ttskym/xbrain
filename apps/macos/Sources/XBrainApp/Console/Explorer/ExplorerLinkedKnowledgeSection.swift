@@ -96,8 +96,10 @@ struct ExplorerMemoriesTabSection: View {
     let isLoadingMore: Bool
     let onLoadMore: () -> Void
     let onMoveItem: (ExplorerMoveItemPayload) -> Void
+    let onDeleteMemory: (MemoryEntry) -> Void
 
     @State private var previewMemory: MemoryEntry?
+    @State private var pendingDeleteMemory: MemoryEntry?
 
     var body: some View {
         Group {
@@ -144,6 +146,15 @@ struct ExplorerMemoriesTabSection: View {
                                             .foregroundStyle(.secondary)
                                     }
                                     .buttonStyle(.plain)
+                                    Button {
+                                        pendingDeleteMemory = mem
+                                    } label: {
+                                        Image(systemName: "trash")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help(state.t("common.delete"))
                                 }
                                 Text(mem.content)
                                     .font(.caption)
@@ -180,6 +191,26 @@ struct ExplorerMemoriesTabSection: View {
         }
         .sheet(item: $previewMemory) { mem in
             ExplorerMemoryPreviewSheet(state: state, memory: mem)
+        }
+        .confirmationDialog(
+            state.t("explorer.confirm.delete_memory.title"),
+            isPresented: Binding(
+                get: { pendingDeleteMemory != nil },
+                set: { if !$0 { pendingDeleteMemory = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            if let mem = pendingDeleteMemory {
+                Button(state.t("common.delete"), role: .destructive) {
+                    pendingDeleteMemory = nil
+                    onDeleteMemory(mem)
+                }
+            }
+            Button(state.t("common.cancel"), role: .cancel) {
+                pendingDeleteMemory = nil
+            }
+        } message: {
+            Text(state.t("explorer.confirm.delete_memory.msg"))
         }
     }
 }
