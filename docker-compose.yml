@@ -6,8 +6,7 @@ services:
     ports:
       - "127.0.0.1:5432:5432"
     environment:
-      # Stage B (B-full): no credentials in the repo — compose reads POSTGRES_PASSWORD from the project
-      # directory's .env (keep that file out of git) and refuses to start without it.
+      # No credentials in the repo — compose reads POSTGRES_PASSWORD from .env and refuses to start without it.
       POSTGRES_USER: xbrain
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: xbrain
@@ -19,3 +18,32 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  xbrain:
+    image: ghcr.io/ttskym/xbrain:${XBRAIN_IMAGE_TAG:-latest}
+    build: .
+    container_name: xbrain-server
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${SERVER_PORT:-8765}:8765"
+    env_file:
+      - .env
+    environment:
+      SERVER_HOST: 0.0.0.0
+      SERVER_PORT: 8765
+      XBRAIN_HOME: /app/data/home
+      DATABASE_URL: postgresql://xbrain:${POSTGRES_PASSWORD}@postgres:5432/xbrain
+      LOCAL_DATA_DIR: /app/data
+      NAS_BRAIN_ROOT: /app/data/nas
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8765/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5

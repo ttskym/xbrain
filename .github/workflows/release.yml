@@ -1,4 +1,4 @@
-name: Release macOS DMG
+name: Release xBrain (macOS DMG & Docker)
 
 on:
   push:
@@ -143,3 +143,55 @@ jobs:
             git -C "$TMP_PAGES" commit -m "chore(ota): update appcast.xml for ${{ steps.meta.outputs.tag }}"
             git -C "$TMP_PAGES" push -u origin gh-pages
           fi
+
+  publish-docker:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release version and image tags
+        id: meta
+        run: |
+          RAW_TAG="${GITHUB_REF_NAME}"
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            RAW_TAG="${{ github.event.inputs.tag }}"
+          fi
+          VERSION="${RAW_TAG#v}"
+          REPO_LOWER="$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')"
+          IMAGE="ghcr.io/${REPO_LOWER}"
+          TAGS="${IMAGE}:${RAW_TAG},${IMAGE}:${VERSION},${IMAGE}:latest"
+          if [[ "$VERSION" == *-* ]]; then
+            TAGS="${TAGS},${IMAGE}:alpha"
+          fi
+          {
+            echo "tag=$RAW_TAG"
+            echo "version=$VERSION"
+            echo "tags=$TAGS"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

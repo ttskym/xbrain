@@ -56,6 +56,7 @@ public struct SettingsView: View {
     @State private var isCheckingUpdates: Bool = false
     @State private var updateResult: UpdateCheckResult?
     @State private var toolsStatus: String?
+    @State private var copiedUpgradeCmd: Bool = false
 
     public init(state: AppState, tabModel: SettingsTabModel) {
         self.state = state
@@ -143,9 +144,25 @@ public struct SettingsView: View {
 
             if state.serverMode == .remote,
                case .serverOutdated(let srv, let cli) = state.serverCompatibility {
-                Label(String(format: state.t("settings.conn.server_outdated"), srv, cli), systemImage: "arrow.triangle.2.circlepath.circle")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
+                VStack(alignment: .leading, spacing: 6) {
+                    Label(String(format: state.t("settings.conn.server_outdated"), srv, cli), systemImage: "arrow.triangle.2.circlepath.circle")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                    HStack(spacing: 10) {
+                        Button(copiedUpgradeCmd ? state.t("settings.conn.upgrade_cmd_copied") : state.t("settings.conn.copy_upgrade_cmd")) {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString("docker compose pull && docker compose up -d", forType: .string)
+                            copiedUpgradeCmd = true
+                            Task {
+                                try? await Task.sleep(for: .seconds(2))
+                                copiedUpgradeCmd = false
+                            }
+                        }
+                        .controlSize(.small)
+                        Link(state.t("settings.conn.upgrade_guide"), destination: URL(string: "https://github.com/ttskym/xbrain#remote-server-upgrade")!)
+                            .font(.caption)
+                    }
+                }
             }
 
             HStack {
