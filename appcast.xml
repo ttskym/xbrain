@@ -6,14 +6,14 @@
     <description>xBrain macOS updates</description>
     <language>en</language>
     <item>
-      <title>xBrain 0.1.0-alpha.14</title>
-      <pubDate>Wed, 23 Dec 2026 03:22:44 GMT</pubDate>
-      <sparkle:version>18</sparkle:version>
-      <sparkle:shortVersionString>0.1.0-alpha.14</sparkle:shortVersionString>
+      <title>xBrain 0.1.0-alpha.15</title>
+      <pubDate>Wed, 23 Dec 2026 09:41:35 GMT</pubDate>
+      <sparkle:version>19</sparkle:version>
+      <sparkle:shortVersionString>0.1.0-alpha.15</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
       <sparkle:channel>alpha</sparkle:channel>
-      <description><![CDATA[<h3>What's Changed</h3><ul><li>feat(deploy): add Docker GHCR publish, bare-metal upgrade script, and remote upgrade UI (97f8ee5)</li></ul>]]></description>
-      <enclosure url="https://github.com/ttskym/xbrain/releases/download/v0.1.0-alpha.14/xBrain-0.1.0-alpha.14-macos-arm64.dmg" length="209918349" type="application/octet-stream" sparkle:edSignature="I8p3ulQ8eC3/r9NSw14bn3AfLk+LmOC+povjnGAs5GXQnvaeIkqjKk7wEO3jYijuTvZJ7Drm552jYUrWYWb+CQ==" />
+      <description><![CDATA[<h3>What's Changed</h3><ul><li>feat(macos): add delete action with confirmation to Knowledge Tree memory cards (c6e0bd3)</li><li>docs: default GitHub docs to English with zh-CN switcher and external server guide (bc47381)</li></ul>]]></description>
+      <enclosure url="https://github.com/ttskym/xbrain/releases/download/v0.1.0-alpha.15/xBrain-0.1.0-alpha.15-macos-arm64.dmg" length="211828888" type="application/octet-stream" sparkle:edSignature="AmI1JN9aMHA/3LLxc9HMu4dpL8P6+3O0Ww7zOfut04tBFIDV1rkA+uCzGstdu00avDRdx6zlXT7LNWbSNGE/Ag==" />
     </item>
   </channel>
 </rss>
