@@ -191,7 +191,11 @@ public struct SettingsView: View {
     }
 
     private var scannerExists: Bool {
-        FileManager.default.fileExists(atPath: NSString(string: state.scannerScriptPath).expandingTildeInPath)
+        let expanded = NSString(string: state.scannerScriptPath).expandingTildeInPath
+        if FileManager.default.fileExists(atPath: expanded) {
+            return true
+        }
+        return Bundle.main.url(forResource: "scan_sessions", withExtension: "py") != nil
     }
 
     private var collection: some View {
@@ -218,10 +222,13 @@ public struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .onAppear {
+            state.ensureBundledScannerInstalledIfNeeded()
+        }
     }
 
     private var shortVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0-alpha.12"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0-alpha.13"
     }
 
     private var versionSummary: String {

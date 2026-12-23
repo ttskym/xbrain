@@ -93,7 +93,7 @@ public final class AppState {
         }
     }
     public var serverCompatibility: ServerCompatibilityStatus {
-        let clientVer = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0-alpha.12"
+        let clientVer = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0-alpha.13"
         return ServerVersionCompatibility.evaluate(
             serverVersion: overview?.serverVersion,
             apiVersion: overview?.apiVersion,
@@ -601,11 +601,29 @@ public final class AppState {
         }
     }
 
+    public func ensureBundledScannerInstalledIfNeeded() {
+        let fm = FileManager.default
+        let defaultPath = NSString(string: "~/.local/bin/xbrain-scan-sessions.py").expandingTildeInPath
+        let expanded = NSString(string: scannerScriptPath).expandingTildeInPath
+        guard expanded == defaultPath,
+              !fm.fileExists(atPath: expanded),
+              let src = Bundle.main.url(forResource: "scan_sessions", withExtension: "py"),
+              fm.fileExists(atPath: src.path) else {
+            return
+        }
+        let dstURL = URL(fileURLWithPath: expanded)
+        try? fm.createDirectory(at: dstURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? fm.copyItem(at: src, to: dstURL)
+        try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dstURL.path)
+    }
+
     public func syncLocalSessions() async {
         guard !isSyncingSessions else { return }
         isSyncingSessions = true
         lastSyncMessage = nil
         defer { isSyncingSessions = false }
+
+        ensureBundledScannerInstalledIfNeeded()
 
         let expanded = NSString(string: scannerScriptPath).expandingTildeInPath
         let resolvedScanner: String
@@ -621,9 +639,12 @@ public final class AppState {
         }
 
         let serverURL = serverURLString
+        let pythonExecutable = FileManager.default.isExecutableFile(atPath: localRuntime.paths.pythonBin.path)
+            ? localRuntime.paths.pythonBin.path
+            : "/usr/bin/python3"
         let result: (Int32, String) = await Task.detached(priority: .utility) {
             let proc = Process()
-            proc.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+            proc.executableURL = URL(fileURLWithPath: pythonExecutable)
             proc.arguments = [resolvedScanner, "--base-url", serverURL, "--min-idle-minutes", "1"]
             let pipe = Pipe()
             proc.standardOutput = pipe

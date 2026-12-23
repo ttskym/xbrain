@@ -53,6 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             menuBar?.updateIcon(overview: ov)
         }
 
+        state.ensureBundledScannerInstalledIfNeeded()
         state.startPolling()
         Task {
             try? await Task.sleep(nanoseconds: 5_000_000_000)
