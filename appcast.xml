@@ -6,14 +6,14 @@
     <description>xBrain macOS updates</description>
     <language>en</language>
     <item>
-      <title>xBrain 0.1.0-alpha.12</title>
-      <pubDate>Fri, 18 Dec 2026 10:38:41 GMT</pubDate>
-      <sparkle:version>16</sparkle:version>
-      <sparkle:shortVersionString>0.1.0-alpha.12</sparkle:shortVersionString>
+      <title>xBrain 0.1.0-alpha.14</title>
+      <pubDate>Wed, 23 Dec 2026 03:22:44 GMT</pubDate>
+      <sparkle:version>18</sparkle:version>
+      <sparkle:shortVersionString>0.1.0-alpha.14</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
       <sparkle:channel>alpha</sparkle:channel>
-      <description><![CDATA[<h3>What's Changed</h3><ul><li>feat(macos): segmented route chain editor with single add flow (v0.1.0-alpha.12) (3f724cb)</li></ul>]]></description>
-      <enclosure url="https://github.com/ttskym/xbrain/releases/download/v0.1.0-alpha.12/xBrain-0.1.0-alpha.12-macos-arm64.dmg" length="209002994" type="application/octet-stream" sparkle:edSignature="q4QcrrON21sliTPQYTwbxQINx9OKIvfpzxHAxT0CMaozX9CPQHxuiS3nDtNfNF5Did6BqCuOGOaDoI+0FXgADA==" />
+      <description><![CDATA[<h3>What's Changed</h3><ul><li>feat(deploy): add Docker GHCR publish, bare-metal upgrade script, and remote upgrade UI (97f8ee5)</li></ul>]]></description>
+      <enclosure url="https://github.com/ttskym/xbrain/releases/download/v0.1.0-alpha.14/xBrain-0.1.0-alpha.14-macos-arm64.dmg" length="209918349" type="application/octet-stream" sparkle:edSignature="I8p3ulQ8eC3/r9NSw14bn3AfLk+LmOC+povjnGAs5GXQnvaeIkqjKk7wEO3jYijuTvZJ7Drm552jYUrWYWb+CQ==" />
     </item>
   </channel>
 </rss>
