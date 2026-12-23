@@ -439,6 +439,7 @@ class ConsolidationPolicy:
     inbox_backlog_limit: int = 20          # open proposals at which generation pauses (--force overrides)
     full_refresh_days: int = 30
     daily_at: str = "04:17"
+    auto_approve_clean: bool = False
     retention: ConsolidationRetention = field(default_factory=ConsolidationRetention)
 
     def to_dict(self) -> dict[str, Any]:
@@ -458,6 +459,7 @@ class ConsolidationPolicy:
             "inbox_backlog_limit": int(self.inbox_backlog_limit),
             "full_refresh_days": int(self.full_refresh_days),
             "daily_at": str(self.daily_at),
+            "auto_approve_clean": bool(self.auto_approve_clean),
             "retention": self.retention.to_dict(),
         }
 
@@ -714,6 +716,7 @@ def parse_policy_dict(raw: dict[str, Any] | None) -> PolicyConfig:
         inbox_backlog_limit=max(1, int(co_raw.get("inbox_backlog_limit", d.inbox_backlog_limit))),
         full_refresh_days=max(1, int(co_raw.get("full_refresh_days", d.full_refresh_days))),
         daily_at=str(co_raw.get("daily_at", d.daily_at) or d.daily_at),
+        auto_approve_clean=bool(co_raw.get("auto_approve_clean", d.auto_approve_clean)),
         retention=ConsolidationRetention(
             archive_count_warn=max(1, int(ret_raw.get("archive_count_warn", d.retention.archive_count_warn))),
             archive_age_warn_days=max(1, int(ret_raw.get("archive_age_warn_days", d.retention.archive_age_warn_days))),

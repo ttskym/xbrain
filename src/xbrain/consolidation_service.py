@@ -680,7 +680,7 @@ class ConsolidationService:
     async def process_queue(self, *, run_id: str | None = None, force: bool = False) -> dict[str, int | str]:
         """Take ≤ max pairs off the queue (single worker via advisory lock), merge, store proposals."""
         report: dict[str, int | str] = {
-            "processed": 0, "llm_calls": 0, "skipped": 0, "rejected": 0, "failed": 0, "proposals": 0, "paused_reason": ""
+            "processed": 0, "llm_calls": 0, "skipped": 0, "rejected": 0, "failed": 0, "proposals": 0, "auto_approved": 0, "paused_reason": ""
         }
         if not self.policy.enabled:  # the documented rollback switch (design §12): no lock, no LLM, nothing written
             report["paused_reason"] = "disabled"
@@ -745,7 +745,17 @@ class ConsolidationService:
                     )
                     await self._set_queue(row["id"], "done", "" if stored else "proposal_already_open")
                     if stored:
-                        report["proposals"] = int(report["proposals"]) + 1
+                        if self.policy.auto_approve_clean and result.status == "pending" and not result.conflicts:
+                            try:
+                                await self.resolve_proposal(
+                                    str(stored["id"]), action="approve", resolved_by="auto_consolidation"
+                                )
+                                report["auto_approved"] = int(report["auto_approved"]) + 1
+                            except Exception as exc:
+                                logger.warning("consolidation auto-approve failed for %s: %s", stored["id"], exc)
+                                report["proposals"] = int(report["proposals"]) + 1
+                        else:
+                            report["proposals"] = int(report["proposals"]) + 1
             finally:
                 await conn.execute("SELECT pg_advisory_unlock(%s)", (WORKER_LOCK_KEY,))
         return report

@@ -774,3 +774,85 @@ def test_build_merged_payload_inherits_entity_path_and_kind() -> None:
     assert fallback_payload["entity_path"] == ""
     assert fallback_payload["kind"] == "cases"
     assert fallback_payload["source"] == "consolidation:manual"
+
+
+def test_process_queue_auto_approves_clean_when_enabled() -> None:
+    async def _run() -> None:
+        conn = MagicMock()
+        conn.execute = AsyncMock(return_value=None)
+        lock_cur = MagicMock()
+        lock_cur.fetchone = AsyncMock(return_value={"locked": True})
+
+        async def _conn_exec(sql: str, *_args: Any) -> Any:
+            if "pg_try_advisory_lock" in sql:
+                return lock_cur
+            return None
+
+        conn.execute = AsyncMock(side_effect=_conn_exec)
+        conn_ctx = MagicMock()
+        conn_ctx.__aenter__ = AsyncMock(return_value=conn)
+        conn_ctx.__aexit__ = AsyncMock(return_value=False)
+
+        db = MagicMock()
+        db.connection = MagicMock(return_value=conn_ctx)
+
+        async def _fetchone(sql: str, *_args: Any) -> Any:
+            if "COUNT(*)" in sql:
+                return {"cnt": 0}
+            if "INSERT INTO pending_memory_merges" in sql:
+                return {"id": "prop-1"}
+            return None
+
+        async def _fetchall(sql: str, *_args: Any) -> Any:
+            if "FROM c3_consolidation_queue" in sql and "status = 'queued'" in sql:
+                return [
+                    {
+                        "id": "q-1",
+                        "left_id": "id-1",
+                        "right_id": "id-2",
+                        "attempts": 0,
+                        "fingerprint": "fp-1",
+                        "distance": 0.08,
+                        "signals": "[]",
+                    },
+                    {
+                        "id": "q-2",
+                        "left_id": "id-3",
+                        "right_id": "id-4",
+                        "attempts": 0,
+                        "fingerprint": "fp-2",
+                        "distance": 0.12,
+                        "signals": "[]",
+                    },
+                ]
+            return []
+
+        db.fetchone = AsyncMock(side_effect=_fetchone)
+        db.fetchall = AsyncMock(side_effect=_fetchall)
+        db.execute = AsyncMock(return_value=None)
+
+        svc = ConsolidationService(db, ConsolidationPolicy(auto_approve_clean=True))
+        svc.reclaim_stale_processing = AsyncMock(return_value=0)  # type: ignore[method-assign]
+        svc.expire_stale = AsyncMock(return_value=0)  # type: ignore[method-assign]
+        svc.load_payloads = AsyncMock(  # type: ignore[method-assign]
+            return_value={
+                "id-1": {"data": "fact a", "archived": "false"},
+                "id-2": {"data": "fact b", "archived": "false"},
+                "id-3": {"data": "fact c", "archived": "false"},
+                "id-4": {"data": "fact d", "archived": "false"},
+            }
+        )
+        svc.merge_pair = AsyncMock(  # type: ignore[method-assign]
+            side_effect=[
+                MergeResult(status="pending", content="clean merge", reason="same", conflicts=[]),
+                MergeResult(status="needs_decision", content="conflict merge", reason="diff", conflicts=["port"]),
+            ]
+        )
+        svc.resolve_proposal = AsyncMock(return_value={"status": "approved"})  # type: ignore[method-assign]
+
+        report = await svc.process_queue()
+        assert report["auto_approved"] == 1
+        assert report["proposals"] == 1
+        svc.resolve_proposal.assert_awaited_once_with("prop-1", action="approve", resolved_by="auto_consolidation")
+
+    asyncio.run(_run())
