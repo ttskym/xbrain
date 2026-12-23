@@ -25,3 +25,5 @@ pip install -e ".[dev]"
    python3 scripts/check_product_templates.py
    ```
    All release templates and code must stay free of personal paths, private RFC1918 IPs, and literal credentials.
+4. **Keep bilingual docs in sync (when updating documentation)**:
+   - Update both `README.md` (English default) and `README.zh-CN.md` (Simplified Chinese), preserving the `#remote-server-upgrade` anchor used by the macOS app.
