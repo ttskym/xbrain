@@ -337,8 +337,7 @@ async def test_external_mcp_filters_work_tags(tmp_path: Path) -> None:
     res = await external_kb_search(query="test")
     assert [t["key"] for t in res["truths"]] == ["home.network.topology"]
     assert [s["scope_key"] for s in res["short_term_memories"]] == ["home:dishwasher-selection"]
-    assert "locator" not in res["short_term_memories"][0]["source_refs"][0]
-    assert res["short_term_memories"][0]["source_refs"][0]["session_id"] == "ag-1"
+    assert "source_refs" not in res["short_term_memories"][0]
     assert [r["content"] for r in res["results"]] == ["home doc", "personal note"]
 
     truths = await external_truth_get("all")
@@ -364,6 +363,7 @@ async def test_external_mcp_filters_work_tags(tmp_path: Path) -> None:
         scope_key="home:trip", title="日本行程", summary="筹备中", tags=["home", "family"], visibility="family"
     )
     assert stm_allowed["scope_key"] == "home:trip"
+    assert "summary" not in stm_allowed
 
     stm_list = await external_short_memory_get()
     assert [s["scope_key"] for s in stm_list] == ["home:trip"]
@@ -379,6 +379,7 @@ async def test_external_mcp_filters_work_tags(tmp_path: Path) -> None:
 
     stm_close_ok = await external_short_memory_close(scope_key="home:trip")
     assert stm_close_ok["item"]["status"] == "completed"
+    assert "summary" not in stm_close_ok["item"]
 
 
 async def test_external_mcp_domain_model_params(tmp_path: Path) -> None:

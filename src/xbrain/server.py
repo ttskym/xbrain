@@ -122,6 +122,172 @@ def _sanitize_external_short_term(item: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+_MCP_STM_SUMMARY_SNIPPET_CHARS = 600
+
+
+def _compact_short_term_for_search(item: dict[str, Any]) -> dict[str, Any]:
+    """Compact an active short-term hit for `kb_search` MCP responses."""
+    summary = str(item.get("summary") or "")
+    truncated = len(summary) > _MCP_STM_SUMMARY_SNIPPET_CHARS
+    if truncated:
+        summary = summary[:_MCP_STM_SUMMARY_SNIPPET_CHARS].rstrip() + "…"
+    out: dict[str, Any] = {
+        "scope_key": str(item.get("scope_key") or ""),
+        "entity_path": str(item.get("entity_path") or item.get("scope_key") or ""),
+        "title": str(item.get("title") or ""),
+        "summary": summary,
+        "updated_at": str(item.get("updated_at") or ""),
+    }
+    if truncated:
+        out["truncated"] = True
+    anchors = item.get("anchors")
+    if anchors:
+        out["anchors"] = anchors
+    next_actions = item.get("next_actions")
+    if next_actions:
+        out["next_actions"] = next_actions
+    if item.get("score") is not None:
+        out["score"] = item["score"]
+    return out
+
+
+def _compact_kb_search_for_mcp(res: dict[str, Any]) -> dict[str, Any]:
+    """Strip redundant/internal fields from `kb_search` MCP responses."""
+    truths: list[dict[str, Any]] = []
+    for t in res.get("truths", []):
+        td = {k: v for k, v in t.items() if k not in ("id", "vec_score", "lexical_hit")}
+        truths.append(td)
+
+    short_terms = [_compact_short_term_for_search(s) for s in res.get("short_term_memories", [])]
+
+    results: list[dict[str, Any]] = []
+    for item in res.get("results", []):
+        rd = {k: v for k, v in item.items() if k not in ("id", "lexical_hit", "created_at")}
+        meta = rd.get("metadata")
+        if isinstance(meta, dict):
+            cleaned_meta: dict[str, Any] = {}
+            if meta.get("tags"):
+                cleaned_meta["tags"] = meta["tags"]
+            if meta.get("source"):
+                cleaned_meta["source"] = meta["source"]
+            if cleaned_meta:
+                rd["metadata"] = cleaned_meta
+            else:
+                rd.pop("metadata", None)
+        results.append(rd)
+
+    out: dict[str, Any] = {
+        "truths": truths,
+        "short_term_memories": short_terms,
+        "results": results,
+    }
+    if int(res.get("pending_review_count") or 0) > 0:
+        out["pending_review_count"] = int(res["pending_review_count"])
+    for opt_key in ("scope_fallback_hint", "related_backlog", "system_alert"):
+        if opt_key in res:
+            out[opt_key] = res[opt_key]
+    return out
+
+
+def _compact_short_term_for_get(
+    item: dict[str, Any],
+    *,
+    max_source_refs: int = 1,
+    strip_locator: bool = False,
+) -> dict[str, Any]:
+    """Compact a short-term memory item for `short_memory_get` / `kb_get` MCP responses."""
+    out: dict[str, Any] = {
+        "scope_key": str(item.get("scope_key") or ""),
+        "entity_path": str(item.get("entity_path") or item.get("scope_key") or ""),
+        "title": str(item.get("title") or ""),
+        "summary": str(item.get("summary") or ""),
+        "anchors": item.get("anchors") or [],
+        "next_actions": item.get("next_actions") or [],
+        "visibility": str(item.get("visibility") or "private"),
+        "status": str(item.get("status") or "active"),
+        "expires_at": str(item.get("expires_at") or ""),
+        "updated_at": str(item.get("updated_at") or ""),
+    }
+    tags = item.get("tags")
+    if tags:
+        out["tags"] = tags
+    refs = item.get("source_refs")
+    if isinstance(refs, list) and refs and max_source_refs > 0:
+        sliced = refs[-max_source_refs:]
+        if strip_locator:
+            out["source_refs"] = [{k: v for k, v in dict(r).items() if k != "locator"} for r in sliced if isinstance(r, dict)]
+        else:
+            out["source_refs"] = [dict(r) for r in sliced if isinstance(r, dict)]
+    return out
+
+
+def _compact_short_term_receipt(item: dict[str, Any]) -> dict[str, Any]:
+    """Compact confirmation receipt for `short_memory_save` MCP responses."""
+    return {
+        "scope_key": str(item.get("scope_key") or ""),
+        "entity_path": str(item.get("entity_path") or item.get("scope_key") or ""),
+        "title": str(item.get("title") or ""),
+        "status": str(item.get("status") or "active"),
+        "expires_at": str(item.get("expires_at") or ""),
+        "updated_at": str(item.get("updated_at") or ""),
+    }
+
+
+def _compact_short_term_close_for_mcp(res: dict[str, Any]) -> dict[str, Any]:
+    """Compact confirmation receipt for `short_memory_close` MCP responses."""
+    raw_item = res.get("item")
+    compact_item: dict[str, Any] = {}
+    if isinstance(raw_item, dict):
+        compact_item = {
+            "scope_key": str(raw_item.get("scope_key") or ""),
+            "entity_path": str(raw_item.get("entity_path") or raw_item.get("scope_key") or ""),
+            "status": str(raw_item.get("status") or ""),
+            "updated_at": str(raw_item.get("updated_at") or ""),
+        }
+    out: dict[str, Any] = {
+        "item": compact_item,
+        "promoted": bool(res.get("promoted")),
+    }
+    queued = res.get("queued_truth_reviews")
+    if queued:
+        out["queued_truth_reviews"] = queued
+    return out
+
+
+def _compact_kb_tree_for_mcp(res: dict[str, Any]) -> dict[str, Any]:
+    """Compact `kb_tree` payload for MCP callers: omit empty `aliases`, `recent_events`, and full session bodies."""
+    compact_nodes: list[dict[str, Any]] = []
+    for n in res.get("nodes", []):
+        node: dict[str, Any] = {
+            "entity_path": n.get("entity_path", ""),
+            "depth": n.get("depth", 1),
+            "counts": n.get("counts", {}),
+            "total": n.get("total", 0),
+        }
+        aliases = n.get("aliases")
+        if aliases:
+            node["aliases"] = aliases
+        compact_nodes.append(node)
+
+    compact_sessions: list[dict[str, Any]] = []
+    for s in res.get("active_sessions", []):
+        compact_sessions.append(
+            {
+                "scope_key": str(s.get("scope_key") or ""),
+                "entity_path": str(s.get("entity_path") or s.get("scope_key") or ""),
+                "title": str(s.get("title") or ""),
+                "updated_at": str(s.get("updated_at") or ""),
+            }
+        )
+
+    return {
+        "scope": res.get("scope", ""),
+        "depth": res.get("depth", 2),
+        "nodes": compact_nodes,
+        "active_sessions": compact_sessions,
+    }
+
+
 @mcp_external.tool(name="kb_search")
 async def external_kb_search(
     query: str,
@@ -169,7 +335,9 @@ async def external_kb_search(
     out: dict[str, Any] = {"truths": truths, "short_term_memories": short_terms, "results": filtered_results}
     if "scope_fallback_hint" in res:
         out["scope_fallback_hint"] = res["scope_fallback_hint"]
-    return out
+    if "related_backlog" in res:
+        out["related_backlog"] = res["related_backlog"]
+    return _compact_kb_search_for_mcp(out)
 
 
 @mcp_external.tool(name="kb_tree")
@@ -177,26 +345,28 @@ async def external_kb_tree(
     scope: str | None = None,
     depth: int = 2,
     include_active_sessions: bool = True,
-    recent_days: int | None = None,
     visibility_scope: str = "all",
 ) -> dict[str, Any]:
-    """Return L0 entity_path tree map with counts and active personal/home sessions."""
+    """L0 directory map: return `entity_path` tree counts and lightweight active personal/home session index.
+
+    Call `short_memory_get(scope_key=...)` when full session details are needed.
+    """
     if scope and _is_external_excluded(None, scope):
-        return {"scope": scope, "depth": depth, "nodes": [], "active_sessions": [], "recent_events": []}
+        return {"scope": scope, "depth": depth, "nodes": [], "active_sessions": []}
     res = await _rt("search").kb_tree(
         scope=scope,
         depth=depth,
         include_active_sessions=include_active_sessions,
-        recent_days=recent_days,
+        active_sessions_limit=10,
         visibility_scope=visibility_scope,
     )
     nodes = [n for n in res.get("nodes", []) if not _is_external_excluded(None, str(n.get("entity_path") or ""))]
     sessions = [
-        _sanitize_external_short_term(s)
+        s
         for s in res.get("active_sessions", [])
         if not _is_external_excluded(s.get("tags"), str(s.get("entity_path") or s.get("scope_key") or ""))
     ]
-    return {**res, "nodes": nodes, "active_sessions": sessions}
+    return _compact_kb_tree_for_mcp({**res, "nodes": nodes, "active_sessions": sessions})
 
 
 @mcp_external.tool(name="kb_get")
@@ -224,7 +394,7 @@ async def external_kb_get(
         res["truths"] = [t for t in res.get("truths", []) if not _is_external_excluded(t.get("tags"), str(t.get("entity_path") or t.get("key") or ""))]
         res["documents"] = [d for d in res.get("documents", []) if not _is_external_excluded(d.get("tags"), str(d.get("entity_path") or ""))]
         res["short_term_memories"] = [
-            _sanitize_external_short_term(s)
+            _compact_short_term_for_get(s, max_source_refs=1, strip_locator=True)
             for s in res.get("short_term_memories", [])
             if not _is_external_excluded(s.get("tags"), str(s.get("entity_path") or s.get("scope_key") or ""))
         ]
@@ -337,7 +507,7 @@ async def external_short_memory_save(
         ttl_hours=ttl_hours,
         source_agent="gemini_app",
     )
-    return _sanitize_external_short_term(saved)
+    return _compact_short_term_receipt(saved)
 
 
 @mcp_external.tool(name="short_memory_get")
@@ -345,7 +515,7 @@ async def external_short_memory_get(
     scope_key: str | None = None,
     tags: list[str] | None = None,
     visibility_scope: str = "all",
-    limit: int = 10,
+    limit: int = 5,
 ) -> list[dict[str, Any]]:
     """List active personal/home L0 short-term memories (work-scoped items excluded)."""
     if scope_key and _is_external_excluded(None, scope_key):
@@ -359,8 +529,9 @@ async def external_short_memory_get(
         include_inactive=False,
         limit=limit,
     )
+    max_refs = 3 if (scope_key and scope_key.strip()) else 1
     return [
-        _sanitize_external_short_term(r)
+        _compact_short_term_for_get(r, max_source_refs=max_refs, strip_locator=True)
         for r in rows
         if not _is_external_excluded(r.get("tags"), str(r.get("scope_key") or ""))
     ]
@@ -383,13 +554,10 @@ async def external_short_memory_close(
         promote_to_memory=promote_to_memory,
         promotion_note=promotion_note,
     )
-    if isinstance(res.get("item"), dict):
-        res = {**res, "item": _sanitize_external_short_term(res["item"])}
-    return res
+    return _compact_short_term_close_for_mcp(res)
 
 
-@mcp.tool()
-async def kb_search(
+async def _run_kb_search(
     query: str,
     top_k: int = 6,
     tags: list[str] | None = None,
@@ -398,13 +566,6 @@ async def kb_search(
     scope: str | None = None,
     kinds: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Search xBrain: truths (C1), active working context (Working), documents (C2) and memories (C3).
-
-    Narrow with `scope` (`entity_path` subtree, automatic soft fallback if empty), `kinds` (`profile`, `entities`,
-    `preferences`, `resources`, `session`, `cases`, `patterns`), or `channels` ("truth" | "short_term" | "doc" | "memory")
-    when known to keep context compact. Long `doc_chunk` snippets (> 600 chars) are truncated (`truncated: true`);
-    call `kb_get(doc_id_or_path=...)` for full L2 Markdown. Only results above the relevance threshold are returned.
-    """
     kwargs: dict[str, Any] = {
         "query": query,
         "top_k": top_k,
@@ -426,21 +587,54 @@ async def kb_search(
 
 
 @mcp.tool()
+async def kb_search(
+    query: str,
+    top_k: int = 6,
+    tags: list[str] | None = None,
+    visibility_scope: str = "all",
+    channels: list[str] | None = None,
+    scope: str | None = None,
+    kinds: list[str] | None = None,
+) -> dict[str, Any]:
+    """Search xBrain: truths (C1), active working context (Working), documents (C2) and memories (C3).
+
+    Narrow with `scope` (`entity_path` subtree, automatic soft fallback if empty), `kinds` (`profile`, `entities`,
+    `preferences`, `resources`, `session`, `cases`, `patterns`), or `channels` ("truth" | "short_term" | "doc" | "memory")
+    when known to keep context compact. Long `doc_chunk` snippets (> 600 chars) and `short_term_memories` summaries
+    (> 600 chars) are truncated (`truncated: true`); call `kb_get(doc_id_or_path=...)` or `short_memory_get(scope_key=...)`
+    for full content. Only results above the relevance threshold are returned.
+    """
+    res = await _run_kb_search(
+        query=query,
+        top_k=top_k,
+        tags=tags,
+        visibility_scope=visibility_scope,
+        channels=channels,
+        scope=scope,
+        kinds=kinds,
+    )
+    return _compact_kb_search_for_mcp(res)
+
+
+@mcp.tool()
 async def kb_tree(
     scope: str | None = None,
     depth: int = 2,
     include_active_sessions: bool = True,
-    recent_days: int | None = None,
     visibility_scope: str = "all",
 ) -> dict[str, Any]:
-    """L0 directory map: return `entity_path` tree counts, active sessions, and optional recent events."""
-    return await _rt("search").kb_tree(
+    """L0 directory map: return `entity_path` tree counts and lightweight active session index.
+
+    Call `short_memory_get(scope_key=...)` when full session details are needed.
+    """
+    res = await _rt("search").kb_tree(
         scope=scope,
         depth=depth,
         include_active_sessions=include_active_sessions,
-        recent_days=recent_days,
+        active_sessions_limit=10,
         visibility_scope=visibility_scope,
     )
+    return _compact_kb_tree_for_mcp(res)
 
 
 @mcp.tool()
@@ -451,12 +645,21 @@ async def kb_get(
     visibility_scope: str = "all",
 ) -> dict[str, Any]:
     """Exact card fetch by `(entity_path, kind)` or L2 lossless Markdown retrieval by `doc_id_or_path`."""
-    return await _rt("search").kb_get(
+    res = await _rt("search").kb_get(
         entity_path=entity_path,
         kind=kind,
         doc_id_or_path=doc_id_or_path,
         visibility_scope=visibility_scope,
     )
+    if entity_path and not doc_id_or_path and isinstance(res.get("short_term_memories"), list):
+        res = {
+            **res,
+            "short_term_memories": [
+                _compact_short_term_for_get(s, max_source_refs=1, strip_locator=False)
+                for s in res["short_term_memories"]
+            ],
+        }
+    return res
 
 
 @mcp.tool()
@@ -651,7 +854,7 @@ async def short_memory_save(
     git_remote: str | None = None,
 ) -> dict[str, Any]:
     """Save or rolling-update a domain-agnostic L0 short-term memory using the 3-layer handoff structure (summary, verbatim anchors, next_actions, and source_refs chain)."""
-    return await _rt("short_term").save(
+    saved = await _rt("short_term").save(
         scope_key=scope_key,
         title=title,
         summary=summary,
@@ -667,6 +870,7 @@ async def short_memory_save(
         cwd=cwd,
         git_remote=git_remote,
     )
+    return _compact_short_term_receipt(saved)
 
 
 @mcp.tool()
@@ -675,16 +879,18 @@ async def short_memory_get(
     tags: list[str] | None = None,
     visibility_scope: str = "all",
     include_inactive: bool = False,
-    limit: int = 10,
+    limit: int = 5,
 ) -> list[dict[str, Any]]:
     """Fetch active (or historical) L0 short-term memories for session handoff or cross-device resume."""
-    return await _rt("short_term").get(
+    rows = await _rt("short_term").get(
         scope_key=scope_key,
         tags=tags,
         visibility_scope=visibility_scope,
         include_inactive=include_inactive,
         limit=limit,
     )
+    max_refs = 3 if (scope_key and scope_key.strip()) else 1
+    return [_compact_short_term_for_get(r, max_source_refs=max_refs, strip_locator=False) for r in rows]
 
 
 @mcp.tool()
@@ -695,12 +901,13 @@ async def short_memory_close(
     check_truth_conflicts: bool = True,
 ) -> dict[str, Any]:
     """Close an L0 short-term memory and optionally graduate durable conclusions to Channel 3 long-term memory."""
-    return await _rt("short_term").close(
+    res = await _rt("short_term").close(
         scope_key=scope_key,
         promote_to_memory=promote_to_memory,
         promotion_note=promotion_note,
         check_truth_conflicts=check_truth_conflicts,
     )
+    return _compact_short_term_close_for_mcp(res)
 
 
 @mcp.tool()
@@ -1009,7 +1216,7 @@ def create_app(
     @app.post("/api/v1/search")
     async def api_search(req: SearchReq) -> dict[str, Any]:
         try:
-            return await kb_search(
+            return await _run_kb_search(
                 query=req.query,
                 top_k=req.top_k,
                 tags=req.tags,

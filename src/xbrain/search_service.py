@@ -433,6 +433,7 @@ class SearchService:
         include_active_sessions: bool = True,
         recent_days: int | None = None,
         visibility_scope: str = "all",
+        active_sessions_limit: int = 20,
     ) -> dict[str, Any]:
         """L0 directory map: pure SQL GROUP BY node counts + active sessions + optional recent events."""
         resolved_scope = (
@@ -484,6 +485,7 @@ class SearchService:
                 FROM {MEM0_COLLECTION_NAME}
                 WHERE payload->>'user_id' = %s
                   AND COALESCE(payload->>'archived', 'false') <> 'true'
+                  AND COALESCE(payload->>'kind', 'cases') <> 'events'
                   AND (%s::text IS NULL OR COALESCE(payload->>'visibility', 'private') = %s)
                   AND (%s::text IS NULL OR COALESCE(NULLIF(payload->>'entity_path', ''), 'inbox') = %s OR starts_with(COALESCE(NULLIF(payload->>'entity_path', ''), 'inbox'), %s))
                 GROUP BY COALESCE(NULLIF(payload->>'entity_path', ''), 'inbox'), COALESCE(payload->>'kind', 'cases')
@@ -559,7 +561,7 @@ class SearchService:
                 scope=resolved_scope or None,
                 visibility_scope=visibility_scope,
                 include_inactive=False,
-                limit=20,
+                limit=max(1, min(int(active_sessions_limit), 50)),
             )
 
         recent_events: list[dict[str, Any]] = []
