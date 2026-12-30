@@ -34,7 +34,6 @@ STRICT_FILES = [
     "pyproject.toml",
     "sql/001_init.sql",
     "src/xbrain/config.py",
-    "scripts/install_consolidation_launchd.sh",
     "scripts/laptop_tunnel.sh",
     "apps/macos/scripts/build_app.sh",
     "apps/macos/scripts/package_dmg.sh",
