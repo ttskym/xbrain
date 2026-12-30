@@ -244,10 +244,11 @@ class FakeDB:
             return row
         if "INSERT INTO c3_consolidation_queue" in sql:
             fp, left, right, dist, signals, priority = params[:6]
+            members = list(params[6]) if len(params) > 6 and params[6] else sorted({left, right})
             if any(r["fingerprint"] == fp and r["status"] in ("queued", "processing") for r in self.queue):
                 return None
             row = {"id": f"q{len(self.queue) + 1}", "fingerprint": fp, "left_id": left, "right_id": right, "distance": dist,
-                   "signals": signals, "priority": priority, "status": "queued", "attempts": 0, "enqueued_at": NOW}
+                   "signals": signals, "priority": priority, "member_ids": members, "status": "queued", "attempts": 0, "enqueued_at": NOW}
             self.queue.append(row)
             return {"id": row["id"]}
         if "INSERT INTO consolidation_state" in sql:
@@ -1024,3 +1025,25 @@ def test_cluster_fingerprint_is_order_insensitive() -> None:
     assert cluster_fingerprint(["b", "a", "c"]) == cluster_fingerprint(["a", "c", "b"])
     assert cluster_fingerprint(["a", "b"]) != cluster_fingerprint(["a", "c"])
     assert len(cluster_fingerprint(["a", "b"])) == 64
+
+
+async def test_build_candidates_returns_clusters_and_enqueue_stores_members() -> None:
+    db = FakeDB()
+    db.memories = {
+        "a1": _mem("2026-11-18 Artex 见面会议程 3 个分享"), "a2": _mem("Artex 2026-11-18 要做分享 PPT"),
+        "a3": _mem("Artex 2026-11-18 分享 PPT 议程"),
+    }
+    db.knn_rows = [
+        {"left_id": "a1", "right_id": "a2", "dist": 0.18},
+        {"left_id": "a2", "right_id": "a3", "dist": 0.19},
+        {"left_id": "a1", "right_id": "a3", "dist": 0.2},
+    ]
+    out = await _svc(db).build_candidates("full", limit=10)
+    cands = out["candidates"]
+    assert len(cands) == 1  # one cluster, not three pairs
+    assert cands[0].member_ids == ["a1", "a2", "a3"]
+    assert cands[0].fingerprint == cluster_fingerprint(["a1", "a2", "a3"])
+    n = await _svc(db).enqueue(cands)
+    assert n == 1
+    assert db.queue[0]["member_ids"] == ["a1", "a2", "a3"]
+    assert "member_ids" in next(s for s, _ in db.statements if "INSERT INTO c3_consolidation_queue" in s)

@@ -437,10 +437,13 @@ class Candidate:
     signals: list[str] = field(default_factory=list)
     priority: float = 0.0
     fingerprint: str = ""
+    member_ids: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
+        if not self.member_ids:
+            self.member_ids = sorted({str(self.left_id), str(self.right_id)})
         if not self.fingerprint:
-            self.fingerprint = pair_fingerprint(self.left_id, self.right_id)
+            self.fingerprint = cluster_fingerprint(self.member_ids)
 
 
 # ---------------------------------------------------------------- strict merge + gate
@@ -605,13 +608,17 @@ class ConsolidationService:
     async def build_candidates(
         self, mode: str, *, since: str | None = None, limit: int | None = None
     ) -> dict[str, Any]:
-        """Recall pairs, apply the second signal, prioritise. Pure read; returns candidates + stats."""
+        """Recall pairs, apply the second signal, cluster connected members, prioritise.
+
+        Pure read. `candidates` are clusters (design 2026-12-30): one proposal per cluster instead of
+        one per pair. A 2-member cluster is the old pair, so existing 2-member assertions still hold.
+        """
         pairs = await self.knn_pairs(since=since if mode == "incremental" else None)
         within = [p for p in pairs if p["dist"] <= self.policy.coarse_distance]
         payloads = await self.load_payloads([p["left_id"] for p in within] + [p["right_id"] for p in within])
         now = self._now()
-        cands: list[Candidate] = []
-        signal_counts: dict[str, int] = {}
+        edges: list[tuple[str, str, float]] = []
+        edge_signals: dict[tuple[str, str], list[str]] = {}
         for p in within:
             lp, rp = payloads.get(p["left_id"]), payloads.get(p["right_id"])
             if not lp or not rp:
@@ -619,10 +626,28 @@ class ConsolidationService:
             sigs = second_signals(str(lp.get("data") or ""), lp, str(rp.get("data") or ""), rp, self.policy)
             if not sigs:
                 continue
+            key = tuple(sorted((p["left_id"], p["right_id"])))
+            edges.append((p["left_id"], p["right_id"], float(p["dist"])))
+            edge_signals[key] = sigs
+        clusters = build_clusters(edges, max_cluster_size=self.policy.max_cluster_size)
+        cands: list[Candidate] = []
+        signal_counts: dict[str, int] = {}
+        for cl in clusters:
+            members = cl["member_ids"]
+            sigs: list[str] = []
+            for i in range(len(members)):
+                for j in range(i + 1, len(members)):
+                    sigs.extend(edge_signals.get((members[i], members[j]), []))
+            sigs = list(dict.fromkeys(sigs))
+            if not sigs:
+                continue
             newest = max(
-                _parse_ts(lp.get("created_at"), now), _parse_ts(rp.get("created_at"), now)
+                (_parse_ts(payloads.get(m, {}).get("created_at"), now) for m in members), default=now
             )
-            cands.append(Candidate(p["left_id"], p["right_id"], p["dist"], sigs, pair_priority(p["dist"], newest, 0, now)))
+            cands.append(Candidate(
+                members[0], members[1] if len(members) > 1 else members[0], cl["distance"], sigs,
+                pair_priority(cl["distance"], newest, 0, now), member_ids=members,
+            ))
             for s in sigs:
                 name = s.split(":")[0]
                 signal_counts[name] = signal_counts.get(name, 0) + 1
@@ -636,6 +661,7 @@ class ConsolidationService:
                 "pairs_scanned": len(pairs),
                 "within_coarse": len(within),
                 "with_signal": len(cands),
+                "clusters": len(cands),
                 "by_signal": signal_counts,
                 "distance_hist": hist,
             },
@@ -655,13 +681,13 @@ class ConsolidationService:
         """Insert candidates; a pair already queued/processing is a no-op (partial unique index)."""
         inserted = 0
         sql = (
-            "INSERT INTO c3_consolidation_queue (fingerprint, left_id, right_id, distance, signals, priority) "
-            "VALUES (%s, %s::uuid, %s::uuid, %s, %s::jsonb, %s) "
+            "INSERT INTO c3_consolidation_queue (fingerprint, left_id, right_id, distance, signals, priority, member_ids) "
+            "VALUES (%s, %s::uuid, %s::uuid, %s, %s::jsonb, %s, %s::uuid[]) "
             "ON CONFLICT (fingerprint) WHERE status IN ('queued','processing') DO NOTHING RETURNING id"
         )
         for c in candidates:
             row = await self.db.fetchone(
-                sql, (c.fingerprint, c.left_id, c.right_id, float(c.distance), json.dumps(c.signals, ensure_ascii=False), float(c.priority))
+                sql, (c.fingerprint, c.left_id, c.right_id, float(c.distance), json.dumps(c.signals, ensure_ascii=False), float(c.priority), c.member_ids)
             )
             if row:
                 inserted += 1

@@ -217,6 +217,7 @@ CREATE TABLE IF NOT EXISTS c3_consolidation_queue (
     fingerprint   text NOT NULL,               -- sha256 of the sorted pair of memory ids
     left_id       uuid NOT NULL,
     right_id      uuid NOT NULL,
+    member_ids    uuid[] NOT NULL DEFAULT '{}', -- cluster members (2026-12-30: group merge; legacy pair rows backfilled)
     distance      real NOT NULL,
     signals       jsonb NOT NULL DEFAULT '[]', -- shared tokens / same session / shared numbers etc.
     priority      real NOT NULL,               -- distance - recency + attempts penalty (lower = first)
