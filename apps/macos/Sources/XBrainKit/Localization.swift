@@ -398,6 +398,7 @@ public enum L10n {
         "integrations.target.cursor": ("Cursor", "Cursor"),
         "integrations.target.antigravity": ("Antigravity", "Antigravity"),
         "integrations.target.codex": ("Codex CLI", "Codex CLI"),
+        "integrations.target.kimi": ("Kimi CLI", "Kimi CLI"),
         "integrations.target.session_scanner": ("本机后台会话采集器 (launchd)", "Local Session Scanner (launchd)"),
         "integrations.diff.title": ("配置变更预览", "Configuration Diff Preview"),
         "integrations.diff.backup_notice": ("写入前会自动备份已存在文件为 .bak，绝不覆盖无关配置。", "Existing files are backed up as .bak before writing; unrelated keys are preserved."),

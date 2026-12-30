@@ -12,7 +12,7 @@
 
 ```mermaid
 flowchart LR
-  Clients["Claude Code / Cursor / Codex / Antigravity / xBrain.app"] -->|"MCP (HTTP) / REST"| Server["xBrain Server (FastAPI)"]
+  Clients["Claude Code / Cursor / Codex / Antigravity / Kimi CLI / xBrain.app"] -->|"MCP (HTTP) / REST"| Server["xBrain Server (FastAPI)"]
   Scanner["Session Scanner (scripts/scan_sessions.py)"] -->|"增量扫描批次"| Orchestrator["CognitiveOrchestrator"]
   Server --> Orchestrator
   Orchestrator --> L0["L0 工作现场 (TTL + 跨端接力)"]
@@ -35,7 +35,7 @@ flowchart LR
 2. **四通道认知编排（`CognitiveOrchestrator`）**
    - 单次结构化路由调用自动分流情景记忆、真值冲突候选、L0 工作现场与候选长文档产物，内置每日调用配额与通道命中可观测性。
 3. **跨客户端零配置生态（Zero-Config Multi-Client Ecosystem）**
-   - 原生支持 **Claude Code**、**Cursor**、**Antigravity**、**Codex CLI** 与后台零依赖会话采集器（`scripts/scan_sessions.py`），自动进行 `SHA256` 增量扫描与跟踪文档防漂移同步。
+   - 原生支持 **Claude Code**、**Cursor**、**Antigravity**、**Codex CLI** 与 **Kimi CLI**（MCP 与规则接入），并内置后台零依赖会话采集器（`scripts/scan_sessions.py`），自动进行 `SHA256` 增量扫描与跟踪文档防漂移同步。
 4. **服务商池与 Fallback 路由链**
    - 支持 OpenAI 兼容、DeepSeek、DashScope、Gemini、OpenRouter、Ollama 及自定义服务商，支持优先级自动降级、实时健康探测与用量成本账本。
 5. **隐私与 Local-First 边界**
@@ -52,7 +52,7 @@ xBrain 支持三种部署模式，客户端与服务端均基于同一套存储�
 适合个人单机使用，`xBrain.app` 内置 PostgreSQL 16 + `pgvector` 与 Python 服务端运行时：
 
 1. 前往 [GitHub Releases](https://github.com/ttskym/xbrain/releases) 下载最新 `xBrain-*-macos-arm64.dmg`，拖入 `/Applications`。
-2. 首次启动按引导向导配置 LLM / Embedding 模型，并一键接入本机 AI 工具（Claude Code / Cursor / Antigravity / Codex CLI）。
+2. 首次启动按引导向导配置 LLM / Embedding 模型，并一键接入本机 AI 工具（Claude Code / Cursor / Antigravity / Codex CLI / Kimi CLI）。
 3. **升级方式**：应用内置 Sparkle 自动更新（菜单栏「设置 → 关于 → 检查更新」或自动后台提醒）；更新重启后内置服务端与数据库 Schema 迁移会自动完成。
 
 ### 方式二：远端服务端 Docker 部署
@@ -121,7 +121,7 @@ curl -sf http://127.0.0.1:8765/health
 
 ### 3. 将本机 AI 工具接入远端服务端
 
-- **通过 `xBrain.app`（推荐）**：进入 **客户端接入（`⌘5`）**，预览 Unified Diff 后点击**一键全部配置 / 修复**，即可写入 Claude Code、Cursor、Antigravity 与 Codex CLI 配置（自动 `.bak` 备份）。
+- **通过 `xBrain.app`（推荐）**：进入 **客户端接入（`⌘5`）**，预览 Unified Diff 后点击**一键全部配置 / 修复**，即可写入 Claude Code、Cursor、Antigravity、Codex CLI 与 Kimi CLI 配置（自动 `.bak` 备份）。
 - **通过 CLI**：运行 [`scripts/bootstrap_client.sh`](scripts/bootstrap_client.sh) 一键注册 MCP 端点与 `scripts/scan_sessions.py` 后台采集器。
 
 ---

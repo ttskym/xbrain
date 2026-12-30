@@ -52,6 +52,8 @@ def _normalize_source(raw: str | None) -> str:
         return "claude_code"
     if "codex" in low or "openai" in low:
         return "codex"
+    if "kimi" in low or "moonshot" in low:
+        return "kimi"
     if "cursor" in low:
         return "cursor"
     if "gemini" in low:

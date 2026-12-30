@@ -110,6 +110,9 @@ public struct SourceAgentBadgeInfo: Equatable, Sendable {
         if low.contains("codex") || low.contains("openai") {
             return SourceAgentBadgeInfo(label: "Codex", symbol: "chevron.left.forwardslash.chevron.right")
         }
+        if low.contains("kimi") || low.contains("moonshot") {
+            return SourceAgentBadgeInfo(label: "Kimi", symbol: "moon.fill")
+        }
         if low.contains("cursor") {
             return SourceAgentBadgeInfo(label: "Cursor", symbol: "cursorarrow.rays")
         }
@@ -142,6 +145,9 @@ public struct SourceAgentBadgeInfo: Equatable, Sendable {
         }
         if low.contains("codex") || low.contains("openai") {
             return SourceAgentBadgeInfo(label: "Codex", symbol: "chevron.left.forwardslash.chevron.right")
+        }
+        if low.contains("kimi") || low.contains("moonshot") {
+            return SourceAgentBadgeInfo(label: "Kimi CLI", symbol: "moon.fill")
         }
         if low.contains("cursor") {
             return SourceAgentBadgeInfo(label: "Cursor", symbol: "cursorarrow.rays")

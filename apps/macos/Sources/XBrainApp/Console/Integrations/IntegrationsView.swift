@@ -202,6 +202,7 @@ public struct IntegrationsView: View {
         case .cursor: return state.t("integrations.target.cursor")
         case .antigravity: return state.t("integrations.target.antigravity")
         case .codex: return state.t("integrations.target.codex")
+        case .kimi: return state.t("integrations.target.kimi")
         case .sessionScanner: return state.t("integrations.target.session_scanner")
         }
     }
@@ -212,6 +213,7 @@ public struct IntegrationsView: View {
         case .cursor: return "cursorarrow.rays"
         case .antigravity: return "sparkles"
         case .codex: return "chevron.left.forwardslash.chevron.right"
+        case .kimi: return "moon.fill"
         case .sessionScanner: return "clock.arrow.2.circlepath"
         }
     }

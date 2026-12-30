@@ -602,6 +602,7 @@ public struct OnboardingView: View {
         case .cursor: return state.t("integrations.target.cursor")
         case .antigravity: return state.t("integrations.target.antigravity")
         case .codex: return state.t("integrations.target.codex")
+        case .kimi: return state.t("integrations.target.kimi")
         case .sessionScanner: return state.t("integrations.target.session_scanner")
         }
     }

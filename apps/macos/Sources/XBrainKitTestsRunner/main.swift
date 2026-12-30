@@ -1100,12 +1100,21 @@ func testClientConfigManagerDetectionDiffAndBackup() throws {
         rulesBlock: repoRules
     )
 
+    let kimiDir = tmpHome.appendingPathComponent(".kimi-code")
+    try fm.createDirectory(at: kimiDir, withIntermediateDirectories: true)
+    try #"{"mcpServers":{"other":{"command":"node","args":["server.js"]}}}"#
+        .write(to: kimiDir.appendingPathComponent("mcp.json"), atomically: true, encoding: .utf8)
+    try "# My Kimi Notes\nKeep me too.\n"
+        .write(to: kimiDir.appendingPathComponent("AGENTS.md"), atomically: true, encoding: .utf8)
+
     let before = mgr.inspectAll()
-    expect(before.count == 5, "inspects all 5 integration targets")
+    expect(before.count == 6, "inspects all 6 integration targets")
     let claudeBefore = before.first { $0.kind == .claudeCode }
     expect(claudeBefore?.status == .notConfigured, "claude is notConfigured initially")
     let agyBefore = before.first { $0.kind == .antigravity }
     expect(agyBefore?.status == .needsRepair, "antigravity with legacy HOMEBRAIN block needsRepair")
+    let kimiBefore = before.first { $0.kind == .kimi }
+    expect(kimiBefore?.status == .needsRepair, "kimi with partial config needsRepair")
 
     // Preview diff without modifying disk
     let claudeDiff = mgr.previewChanges(for: .claudeCode)
@@ -1124,8 +1133,22 @@ func testClientConfigManagerDetectionDiffAndBackup() throws {
     expect(updatedGemini.contains("channels=[") && updatedGemini.contains("Admission (what never enters xBrain)"), "written block is the repo v3 contract, not a stale copy")
     expect(!updatedGemini.contains("<!-- HOMEBRAIN:START -->"), "removes legacy HOMEBRAIN block")
 
+    // Kimi writes ~/.kimi-code/mcp.json (HTTP url without type) and merges AGENTS.md with backups
+    expect(fm.fileExists(atPath: tmpHome.appendingPathComponent(".kimi-code/mcp.json.bak").path), "creates .bak for existing Kimi mcp.json")
+    expect(fm.fileExists(atPath: tmpHome.appendingPathComponent(".kimi-code/AGENTS.md.bak").path), "creates .bak for existing Kimi AGENTS.md")
+    let kimiMCPText = try String(contentsOf: kimiDir.appendingPathComponent("mcp.json"), encoding: .utf8)
+    let kimiMCP = try JSONSerialization.jsonObject(with: Data(kimiMCPText.utf8)) as? [String: Any]
+    let kimiServers = kimiMCP?["mcpServers"] as? [String: Any]
+    let kimiEntry = kimiServers?["xbrain"] as? [String: Any]
+    expect(kimiEntry?["url"] as? String == "http://127.0.0.1:18765/mcp", "kimi mcp.json entry uses HTTP url field")
+    expect(kimiEntry?["type"] == nil, "kimi mcp.json HTTP entry omits type field")
+    expect((kimiServers?["other"] as? [String: Any])?["command"] as? String == "node", "kimi mcp.json preserves unrelated servers")
+    let updatedKimiAgents = try String(contentsOf: kimiDir.appendingPathComponent("AGENTS.md"), encoding: .utf8)
+    expect(updatedKimiAgents.contains("<!-- XBRAIN:START -->") && updatedKimiAgents.contains("# My Kimi Notes\nKeep me too."), "kimi AGENTS.md gets rules block and preserves user notes")
+    expect(SourceAgentBadgeInfo.resolveDisplay("kimi")?.label == "Kimi CLI", "kimi source renders a badge in timeline")
+
     let after = mgr.inspectAll()
-    expect(after.allSatisfy { $0.status == .configured }, "all 5 targets report .configured after apply")
+    expect(after.allSatisfy { $0.status == .configured }, "all 6 targets report .configured after apply")
     print("PASS: testClientConfigManagerDetectionDiffAndBackup")
 }
 

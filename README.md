@@ -12,7 +12,7 @@
 
 ```mermaid
 flowchart LR
-  Clients["Claude Code / Cursor / Codex / Antigravity / xBrain.app"] -->|"MCP (HTTP) / REST"| Server["xBrain Server (FastAPI)"]
+  Clients["Claude Code / Cursor / Codex / Antigravity / Kimi CLI / xBrain.app"] -->|"MCP (HTTP) / REST"| Server["xBrain Server (FastAPI)"]
   Scanner["Session Scanner (scripts/scan_sessions.py)"] -->|"Incremental Batches"| Orchestrator["CognitiveOrchestrator"]
   Server --> Orchestrator
   Orchestrator --> L0["L0 Working Context (TTL + Handoff)"]
@@ -35,7 +35,7 @@ flowchart LR
 2. **4-Channel `CognitiveOrchestrator`**
    - A single structured routing call classifies episodic memories, truth conflict candidates, L0 working contexts, and candidate long-form documents with daily call quotas and per-channel observability.
 3. **Zero-Config Multi-Client Ecosystem**
-   - Native integration for **Claude Code**, **Cursor**, **Antigravity**, and **Codex CLI**, plus an incremental `SHA256` background session scanner (`scripts/scan_sessions.py`) and tracked-document drift sync.
+   - Native integration for **Claude Code**, **Cursor**, **Antigravity**, **Codex CLI**, and **Kimi CLI** (MCP & rules), plus an incremental `SHA256` background session scanner (`scripts/scan_sessions.py`) and tracked-document drift sync.
 4. **Model Provider Pool & Fallback Routing**
    - Configure multiple LLM providers (OpenAI-compatible, DeepSeek, DashScope, Gemini, OpenRouter, Ollama, or custom endpoints) with priority fallback chains and live health/cost tracking.
 5. **Privacy & Local-First Boundary**
@@ -52,7 +52,7 @@ xBrain supports three deployment modes sharing the exact same storage and MCP pr
 Best for single-Mac personal use. `xBrain.app` bundles PostgreSQL 16 + `pgvector` and the Python server runtime:
 
 1. Download the latest `xBrain-*-macos-arm64.dmg` from [GitHub Releases](https://github.com/ttskym/xbrain/releases) and drag `xBrain.app` into `/Applications`.
-2. Follow the first-run onboarding wizard to configure your LLM / Embedding providers and connect your AI tools (Claude Code, Cursor, Antigravity, Codex CLI).
+2. Follow the first-run onboarding wizard to configure your LLM / Embedding providers and connect your AI tools (Claude Code, Cursor, Antigravity, Codex CLI, Kimi CLI).
 3. **Upgrades**: Built-in Sparkle OTA updates automatically upgrade both the app and the bundled server/database schema.
 
 ### Option 2: Remote Server via Docker
@@ -121,7 +121,7 @@ If you want multiple Macs, CLI agents, or cloud MCP clients to share a single 24
 
 ### 3. Wire Local AI Clients to the Remote Server
 
-- **Via `xBrain.app` (Recommended)**: Open **Integrations (`⌘5`)**, review the unified diff, and click **Configure / Repair All** to write MCP endpoints and routing rules into Claude Code, Cursor, Antigravity, and Codex CLI (automatic `.bak` backups).
+- **Via `xBrain.app` (Recommended)**: Open **Integrations (`⌘5`)**, review the unified diff, and click **Configure / Repair All** to write MCP endpoints and routing rules into Claude Code, Cursor, Antigravity, Codex CLI, and Kimi CLI (automatic `.bak` backups).
 - **Via CLI**: Run [`scripts/bootstrap_client.sh`](scripts/bootstrap_client.sh) to register the MCP endpoint and background session scanner (`scripts/scan_sessions.py`).
 
 ---

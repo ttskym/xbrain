@@ -5,6 +5,7 @@ public enum IntegrationTargetKind: String, CaseIterable, Identifiable, Sendable 
     case cursor
     case antigravity
     case codex
+    case kimi
     case sessionScanner
 
     public var id: String { rawValue }
@@ -225,6 +226,15 @@ public struct ClientConfigManager: Sendable {
             return [
                 previewCodexTOMLFile(at: homeDirectory.appendingPathComponent(".codex/config.toml")),
                 previewMarkdownRulesFile(at: homeDirectory.appendingPathComponent(".codex/AGENTS.md")),
+            ]
+        case .kimi:
+            return [
+                previewJSONServerFile(
+                    at: homeDirectory.appendingPathComponent(".kimi-code/mcp.json"),
+                    urlField: "url",
+                    includeTypeHTTP: false
+                ),
+                previewMarkdownRulesFile(at: homeDirectory.appendingPathComponent(".kimi-code/AGENTS.md")),
             ]
         case .sessionScanner:
             if usesLegacyScannerNaming {
