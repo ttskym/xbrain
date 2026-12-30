@@ -139,7 +139,18 @@ async def _run(args: argparse.Namespace) -> int:
     await db.open()
     try:
         llm = None if args.dry_run else ServerLLM(args.base_url or env.get("XBRAIN_URL") or "http://127.0.0.1:8765")
-        svc = ConsolidationService(db, policy, llm=llm)
+        embedder = None
+        if not args.dry_run:
+            # approval recomputes the merged row's embedding; without an embedder auto_approve_clean
+            # fails with embedder_unavailable and every clean proposal lands in the inbox
+            try:
+                from xbrain.config import Settings
+                from xbrain.embedder import build_embedder_from_settings
+
+                embedder = build_embedder_from_settings(Settings(_env_file=str(args.env)))
+            except Exception as exc:  # embedding config missing/unreadable → run without auto-approve
+                print(f"warning: embedder unavailable ({exc}); auto-approve will be skipped", file=sys.stderr)
+        svc = ConsolidationService(db, policy, llm=llm, embedder=embedder)
         if args.dry_run:
             report = await svc.dry_run_report(args.mode, sample=args.sample)  # statistics only: no run row, no queue, no watermark
             report = {"generated_at": datetime.now(timezone.utc).isoformat(), "db": _db_name(dsn), "policy": policy.to_dict(), **report}
