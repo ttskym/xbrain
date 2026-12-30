@@ -354,6 +354,62 @@ def pair_fingerprint(left_id: str, right_id: str) -> str:
     return hashlib.sha256("|".join(sorted((str(left_id), str(right_id)))).encode("utf-8")).hexdigest()
 
 
+def cluster_fingerprint(member_ids: list[str]) -> str:
+    """Order-insensitive fingerprint of a cluster (replaces the pair fingerprint for new rows)."""
+    return hashlib.sha256("|".join(sorted(str(x) for x in member_ids)).encode("utf-8")).hexdigest()
+
+
+def build_clusters(edges: list[tuple[str, str, float]], *, max_cluster_size: int) -> list[dict[str, Any]]:
+    """Connected components over the recall edges; components over the cap keep the core around the
+    most central member (smallest mean distance to the others) so unrelated notes are not glued."""
+    parent: dict[str, str] = {}
+
+    def find(x: str) -> str:
+        parent.setdefault(x, x)
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(a: str, b: str) -> None:
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[ra] = rb
+
+    for a, b, _ in edges:
+        union(a, b)
+    groups: dict[str, list[str]] = {}
+    for node in parent:
+        groups.setdefault(find(node), []).append(node)
+
+    out: list[dict[str, Any]] = []
+    for members in groups.values():
+        if len(members) < 2:
+            continue
+        if len(members) > max_cluster_size:
+            member_set = set(members)
+            inner = [(a, b, float(d)) for a, b, d in edges if a in member_set and b in member_set]
+            dist_sum: dict[str, float] = {m: 0.0 for m in members}
+            dist_cnt: dict[str, int] = {m: 0 for m in members}
+            for a, b, d in inner:
+                dist_sum[a] += d
+                dist_sum[b] += d
+                dist_cnt[a] += 1
+                dist_cnt[b] += 1
+            center = min(members, key=lambda m: (dist_sum[m] / max(1, dist_cnt[m]), m))
+            neighbors = sorted(
+                (d, b if a == center else a) for a, b, d in inner if a == center or b == center
+            )
+            picked = [center] + [n for _, n in neighbors[: max_cluster_size - 1]]
+            members = sorted(set(picked))
+        member_set = set(members)
+        inner = [(a, b, float(d)) for a, b, d in edges if a in member_set and b in member_set]
+        max_d = max((d for _, _, d in inner), default=0.0)
+        out.append({"member_ids": sorted(members), "distance": round(max_d, 6), "signals": []})
+    out.sort(key=lambda c: c["distance"])
+    return out
+
+
 def pair_priority(distance: float, newest_created_at: datetime, attempts: int = 0, now: datetime | None = None) -> float:
     """Lower = first (design §8, v3): distance dominates, freshness helps, failed attempts push back."""
     now = now or datetime.now(timezone.utc)

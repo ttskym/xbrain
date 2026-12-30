@@ -432,7 +432,9 @@ class ConsolidationPolicy:
     max_lineage: int = 8                   # originals represented by one merged memory before it is flagged
     max_clusters_per_run: int = 20
     max_llm_calls_per_run: int = 20
-    merge_max_chars: int = 2000
+    max_cluster_size: int = 6               # members per cluster before keeping the core sub-cluster
+    merge_target_chars: int = 400           # distilled merged memory target length (prompt hint)
+    merge_max_chars: int = 800              # over this a draft goes to needs_decision/too_long
     min_confidence: float = 0.7
     queue_ttl_days: int = 180
     full_enqueue_limit: int = 3000         # a full scan enqueues at most this many pairs, best priority first
@@ -452,6 +454,8 @@ class ConsolidationPolicy:
             "max_lineage": int(self.max_lineage),
             "max_clusters_per_run": int(self.max_clusters_per_run),
             "max_llm_calls_per_run": int(self.max_llm_calls_per_run),
+            "max_cluster_size": int(self.max_cluster_size),
+            "merge_target_chars": int(self.merge_target_chars),
             "merge_max_chars": int(self.merge_max_chars),
             "min_confidence": float(self.min_confidence),
             "queue_ttl_days": int(self.queue_ttl_days),
@@ -709,6 +713,8 @@ def parse_policy_dict(raw: dict[str, Any] | None) -> PolicyConfig:
         max_lineage=max(1, int(co_raw.get("max_lineage", d.max_lineage))),
         max_clusters_per_run=max(1, int(co_raw.get("max_clusters_per_run", d.max_clusters_per_run))),
         max_llm_calls_per_run=max(1, int(co_raw.get("max_llm_calls_per_run", d.max_llm_calls_per_run))),
+        max_cluster_size=max(2, int(co_raw.get("max_cluster_size", d.max_cluster_size))),
+        merge_target_chars=max(100, int(co_raw.get("merge_target_chars", d.merge_target_chars))),
         merge_max_chars=max(200, int(co_raw.get("merge_max_chars", d.merge_max_chars) or d.merge_max_chars)),
         min_confidence=max(0.0, min(1.0, float(co_raw.get("min_confidence", d.min_confidence)))),
         queue_ttl_days=max(1, int(co_raw.get("queue_ttl_days", d.queue_ttl_days))),

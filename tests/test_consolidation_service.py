@@ -21,7 +21,9 @@ from xbrain.consolidation_service import (
     PROCESSING_TIMEOUT_HOURS,
     ConsolidationService,
     MergeResult,
+    build_clusters,
     classify_merge,
+    cluster_fingerprint,
     consolidation_daily_loop,
     consolidation_due,
     consolidation_slot,
@@ -999,3 +1001,26 @@ async def test_daily_loop_survives_a_failing_run_and_retries_next_tick() -> None
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
+
+
+# ---------------------------------------------------------------- 2026-12-30: group merge (clusters)
+
+
+def test_build_clusters_groups_connected_members_and_respects_size_cap() -> None:
+    edges = [("a", "b", 0.18), ("b", "c", 0.2), ("c", "a", 0.22), ("d", "e", 0.24)]
+    clusters = build_clusters(edges, max_cluster_size=6)
+    by_members = {tuple(sorted(c["member_ids"])) for c in clusters}
+    assert by_members == {("a", "b", "c"), ("d", "e")}
+
+    # over the cap: keep the core around the most central member
+    edges2 = [("a", "b", 0.10), ("b", "c", 0.11), ("c", "d", 0.12), ("d", "e", 0.30), ("e", "a", 0.31)]
+    capped = build_clusters(edges2, max_cluster_size=3)
+    assert len(capped) == 1
+    assert len(capped[0]["member_ids"]) == 3
+    assert set(capped[0]["member_ids"]) <= {"a", "b", "c", "d", "e"}
+
+
+def test_cluster_fingerprint_is_order_insensitive() -> None:
+    assert cluster_fingerprint(["b", "a", "c"]) == cluster_fingerprint(["a", "c", "b"])
+    assert cluster_fingerprint(["a", "b"]) != cluster_fingerprint(["a", "c"])
+    assert len(cluster_fingerprint(["a", "b"])) == 64
