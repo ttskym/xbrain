@@ -25,6 +25,7 @@ per-signal fate of every queued pair, which the proposal calibration alone could
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -32,8 +33,8 @@ import re
 import uuid
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any
+from datetime import datetime, timedelta, timezone
+from typing import Any, Callable
 
 from mem0.utils.lemmatization import lemmatize_for_bm25
 
@@ -48,6 +49,79 @@ PROCESSING_TIMEOUT_HOURS = 2  # a pair left `processing` longer than this is rec
 RUN_MODES = ("auto", "incremental", "full")
 SIGNAL_KINDS = ("token_and_session", "token_only", "same_session_only", "other")
 QUEUE_STATUSES = ("queued", "processing", "done", "skipped", "failed", "expired")
+
+
+# ---------------------------------------------------------------- daily in-server schedule (2026-12-30)
+
+# Background consolidation runs started by the admin API or the in-server daily scheduler share this
+# registry so a manual run and the scheduled one never overlap (the worker's PG advisory lock is the
+# second line of defense).
+RUN_TASKS: dict[str, asyncio.Task] = {}
+
+
+def run_in_progress() -> bool:
+    task = RUN_TASKS.get("consolidation")
+    return task is not None and not task.done()
+
+
+def consolidation_slot(now: datetime, daily_at: str) -> datetime:
+    """The most recent ``daily_at`` (HH:MM, server local time) that has already passed."""
+    hour, minute = (int(part) for part in str(daily_at).strip().split(":")[:2])
+    local_now = now.astimezone()
+    slot = local_now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    return slot if slot <= local_now else slot - timedelta(days=1)
+
+
+def consolidation_due(now: datetime, daily_at: str, last_run_started_at: datetime | None) -> bool:
+    """True when the latest scheduled slot has passed without any run starting since.
+
+    No scheduler state is stored: restart, a missed slot and a changed ``daily_at`` all fall out of
+    this one comparison against the newest ``consolidation_runs.started_at``.
+    """
+    if last_run_started_at is None:
+        return True
+    last = last_run_started_at if last_run_started_at.tzinfo else last_run_started_at.astimezone()
+    return last < consolidation_slot(now, daily_at)
+
+
+async def consolidation_daily_loop(
+    svc: "ConsolidationService",
+    *,
+    startup_delay_seconds: float = 30.0,
+    interval_seconds: float = 60.0,
+    now: Callable[[], datetime] | None = None,
+    is_busy: Callable[[], bool] | None = None,
+) -> None:
+    """In-server daily scheduler: run one ``auto`` pass per day at policy ``daily_at``.
+
+    Every tick recomputes "is the latest slot due" from the run ledger, so there is no in-memory
+    schedule: a restart after a missed slot catches up on its first tick, and a changed ``daily_at``
+    takes effect on the next tick. Errors are logged, never fatal to the loop.
+    """
+    busy_check = is_busy or run_in_progress
+    clock = now or (lambda: datetime.now(timezone.utc))
+    logger.info("consolidation daily scheduler started (interval=%.0fs, startup_delay=%.0fs)",
+                interval_seconds, startup_delay_seconds)
+    if startup_delay_seconds > 0:
+        await asyncio.sleep(startup_delay_seconds)
+    while True:
+        try:
+            policy = svc.policy
+            if policy.enabled and not busy_check():
+                row = await svc.db.fetchone("SELECT max(started_at) AS last FROM consolidation_runs")
+                last = (row or {}).get("last")
+                if consolidation_due(clock(), policy.daily_at, last):
+                    report = await svc.run("auto", force=False)
+                    logger.info(
+                        "consolidation daily scheduler ran: run=%s processed=%s proposals=%s auto_approved=%s paused=%s",
+                        report.get("run_id"), report.get("processed"), report.get("proposals"),
+                        report.get("auto_approved"), report.get("paused_reason") or "-",
+                    )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("consolidation daily scheduler tick failed")
+        await asyncio.sleep(interval_seconds)
 
 
 class ConsolidationError(Exception):

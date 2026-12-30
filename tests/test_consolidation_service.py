@@ -8,6 +8,7 @@ tests/test_consolidation_integration.py on a scratch database.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -21,6 +22,9 @@ from xbrain.consolidation_service import (
     ConsolidationService,
     MergeResult,
     classify_merge,
+    consolidation_daily_loop,
+    consolidation_due,
+    consolidation_slot,
     full_refresh_due,
     lossless_missing,
     pair_fingerprint,
@@ -892,3 +896,106 @@ def test_process_queue_auto_approves_clean_when_enabled() -> None:
         svc.resolve_proposal.assert_awaited_once_with("prop-1", action="approve", resolved_by="auto_consolidation")
 
     asyncio.run(_run())
+
+
+# ---------------------------------------------------------------- 2026-12-30: daily in-server scheduler
+
+
+def _local(y: int, mo: int, d: int, h: int, mi: int) -> datetime:
+    """A wall-clock time in the machine's local zone (what daily_at is compared against)."""
+    return datetime(y, mo, d, h, mi).astimezone()
+
+
+def test_consolidation_slot_and_due_table() -> None:
+    before = _local(2026, 12, 30, 4, 16)   # today's 04:17 has not happened yet
+    at = _local(2026, 12, 30, 4, 17)       # exactly the slot
+    assert consolidation_slot(before, "04:17") == _local(2026, 12, 29, 4, 17)
+    assert consolidation_slot(at, "04:17") == _local(2026, 12, 30, 4, 17)
+    assert consolidation_slot(_local(2026, 12, 30, 23, 59), "00:00") == _local(2026, 12, 30, 0, 0)
+    assert consolidation_slot(_local(2026, 12, 30, 0, 0), "23:59") == _local(2026, 12, 29, 23, 59)
+
+    assert consolidation_due(at, "04:17", None) is True                             # never ran → due
+    assert consolidation_due(at, "04:17", _local(2026, 12, 29, 4, 17)) is True      # only yesterday's run → today's slot is due
+    assert consolidation_due(at, "04:17", _local(2026, 12, 30, 4, 17)) is False     # a run at the slot satisfies it
+    assert consolidation_due(at, "04:17", _local(2026, 12, 30, 4, 18)) is False     # a later run satisfies it
+    assert consolidation_due(at, "04:17", _local(2026, 12, 30, 1, 0)) is True       # a run before the slot belongs to the previous window
+    assert consolidation_due(before, "04:17", _local(2026, 12, 29, 4, 17)) is False # before the slot, yesterday's ran
+    assert consolidation_due(before, "04:17", _local(2026, 12, 29, 3, 0)) is True   # yesterday's run predates yesterday's slot → catch up
+
+
+class _StubDB:
+    def __init__(self, last: datetime | None) -> None:
+        self.last = last
+
+    async def fetchone(self, sql: str, params: Any = ()) -> dict[str, Any]:
+        return {"last": self.last}
+
+
+class _StubSvc:
+    """Duck-typed stand-in for ConsolidationService: only policy / db / run are touched."""
+
+    def __init__(self, policy: ConsolidationPolicy, last_run_at: datetime | None, now, *, fail_times: int = 0) -> None:
+        self.policy = policy
+        self.db = _StubDB(last_run_at)
+        self.runs: list[tuple[str, bool]] = []
+        self._now = now
+        self._fail_times = fail_times
+
+    async def run(self, mode: str, force: bool = False) -> dict[str, Any]:
+        self.runs.append((mode, force))
+        if self._fail_times > 0:
+            self._fail_times -= 1
+            raise RuntimeError("llm down")
+        self.db.last = self._now()
+        return {"run_id": "r1", "processed": 1, "proposals": 0, "auto_approved": 1, "paused_reason": ""}
+
+
+async def _spin(task: asyncio.Task, ticks: int = 20) -> None:
+    for _ in range(ticks):
+        await asyncio.sleep(0.01)
+
+
+async def test_daily_loop_runs_auto_once_per_slot() -> None:
+    now = _local(2026, 12, 30, 5, 0)  # today's 04:17 slot passed; only yesterday ran
+    svc = _StubSvc(ConsolidationPolicy(daily_at="04:17"), _local(2026, 12, 29, 4, 18), lambda: now)
+    task = asyncio.create_task(consolidation_daily_loop(
+        svc, startup_delay_seconds=0, interval_seconds=0.01, now=lambda: now, is_busy=lambda: False))
+    try:
+        await _spin(task)
+        assert svc.runs == [("auto", False)]  # ran once, second ticks saw the slot satisfied
+        assert not task.done()
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
+
+async def test_daily_loop_skips_when_disabled_or_busy() -> None:
+    now = _local(2026, 12, 30, 5, 0)
+    disabled = _StubSvc(ConsolidationPolicy(daily_at="04:17", enabled=False), None, lambda: now)
+    busy = _StubSvc(ConsolidationPolicy(daily_at="04:17"), None, lambda: now)
+    for svc, is_busy in ((disabled, False), (busy, True)):
+        task = asyncio.create_task(consolidation_daily_loop(
+            svc, startup_delay_seconds=0, interval_seconds=0.01, now=lambda: now, is_busy=lambda v=is_busy: v))
+        try:
+            await _spin(task)
+            assert svc.runs == []
+        finally:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+
+
+async def test_daily_loop_survives_a_failing_run_and_retries_next_tick() -> None:
+    now = _local(2026, 12, 30, 5, 0)
+    svc = _StubSvc(ConsolidationPolicy(daily_at="04:17"), None, lambda: now, fail_times=1)
+    task = asyncio.create_task(consolidation_daily_loop(
+        svc, startup_delay_seconds=0, interval_seconds=0.01, now=lambda: now, is_busy=lambda: False))
+    try:
+        await _spin(task)
+        assert svc.runs == [("auto", False), ("auto", False)]  # failed once, retried, then satisfied
+        assert not task.done()
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
