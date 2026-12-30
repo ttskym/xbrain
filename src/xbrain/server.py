@@ -20,7 +20,7 @@ from xbrain.admin_routes import create_admin_router
 from xbrain.alerts import AlertManager
 from xbrain.backlog_service import BacklogService
 from xbrain.config import Settings, default_resource_root, get_settings, load_models_config, probe_storage_health, resolve_config_path
-from xbrain.consolidation_service import ConsolidationService
+from xbrain.consolidation_service import ConsolidationService, consolidation_daily_loop
 from xbrain.db import Database
 from xbrain.doc_service import DocService
 from xbrain.embedder import HotSwappableEmbedder, Reranker, build_embedder_from_settings
@@ -1149,14 +1149,16 @@ def create_app(
                         await asyncio.sleep(max(60, int(cfg.stm_gc_interval_seconds)))
 
                 gc_task = asyncio.create_task(_stm_gc_loop())
+                consolidation_task = asyncio.create_task(consolidation_daily_loop(consolidation_svc))
                 try:
                     yield
                 finally:
-                    gc_task.cancel()
-                    try:
-                        await gc_task
-                    except asyncio.CancelledError:
-                        pass
+                    for task in (gc_task, consolidation_task):
+                        task.cancel()
+                        try:
+                            await task
+                        except asyncio.CancelledError:
+                            pass
             finally:
                 await db.close()
 
