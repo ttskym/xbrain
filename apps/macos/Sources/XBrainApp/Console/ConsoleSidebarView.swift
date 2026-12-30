@@ -60,6 +60,7 @@ struct ConsoleSidebarView: View {
                     Text(section.title(lang: state.language))
                         .font(.subheadline.weight(isSelected ? .semibold : .regular))
                         .lineLimit(1)
+                        .truncationMode(.tail)
                     Spacer(minLength: 4)
                     badgeView(for: section)
                 }
@@ -78,6 +79,13 @@ struct ConsoleSidebarView: View {
 
     private func tooltipLabel(for section: ConsoleSection) -> String {
         let base = section.title(lang: state.language)
+        if section == .inbox {
+            let reviews = state.overview?.counts.pendingReviews ?? 0
+            let merges = state.pendingMergeProposals
+            if reviews > 0 && merges > 0 {
+                return "\(base) (\(state.t("inbox.tab.truths")) \(reviews) · \(state.t("inbox.tab.merges")) \(merges))"
+            }
+        }
         if let cnt = countValue(for: section), cnt > 0 {
             return "\(base) (\(cnt))"
         }
@@ -120,23 +128,34 @@ struct ConsoleSidebarView: View {
         if (section == .explorer || section == .documents || section == .truths), let cnt = countValue(for: section), cnt > 0 {
             Text("\(cnt)")
                 .font(.caption2.weight(.semibold).monospacedDigit())
+                .lineLimit(1)
+                .fixedSize()
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
                 .background(Color.primary.opacity(0.08))
                 .foregroundStyle(.secondary)
                 .clipShape(Capsule())
         } else if section == .inbox {
-            HStack(spacing: 4) {
-                if let cnt = state.overview?.counts.pendingReviews, cnt > 0 {
-                    capsuleBadge("\(cnt)", color: .orange)
-                }
-                if state.pendingMergeProposals > 0 {
-                    capsuleBadge("\(state.pendingMergeProposals)", color: .purple)
-                }
+            let reviews = state.overview?.counts.pendingReviews ?? 0
+            let merges = state.pendingMergeProposals
+            let total = reviews + merges
+            if total > 0 {
+                let tint: Color = reviews > 0 ? .orange : .purple
+                Text(total > 99 ? "99+" : "\(total)")
+                    .font(.caption2.weight(.semibold).monospacedDigit())
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(tint.opacity(0.18))
+                    .foregroundStyle(tint)
+                    .clipShape(Capsule())
             }
         } else if section == .workingContext, let activeL0 = state.overview?.counts.activeShortTermMemories, activeL0 > 0 {
             Text("\(activeL0)")
                 .font(.caption2.weight(.semibold).monospacedDigit())
+                .lineLimit(1)
+                .fixedSize()
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
                 .background(Color.teal.opacity(0.18))
@@ -221,16 +240,6 @@ struct ConsoleSidebarView: View {
         .focusEffectDisabled()
         .keyboardShortcut("\\", modifiers: .command)
         .help("\(state.t("nav.toggle_sidebar")) (⌘\\)")
-    }
-
-    private func capsuleBadge(_ text: String, color: Color) -> some View {
-        Text(text)
-            .font(.caption2.weight(.bold).monospacedDigit())
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(color)
-            .foregroundStyle(.white)
-            .clipShape(Capsule())
     }
 
     private var footerStatus: some View {
