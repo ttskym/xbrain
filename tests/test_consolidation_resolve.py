@@ -126,16 +126,15 @@ async def test_resolve_proposal_allows_conflict_resolution_to_drop_losing_tokens
     )
     assert res["status"] == "approved" and res["merged_memory_id"]
 
-    # 2) Non-conflict needs_decision (e.g. low_confidence) still enforces lossless_missing
+    # 2) Non-conflict needs_decision (e.g. low_confidence) now also accepts a distilled draft
     svc_non_conflict = ConsolidationService(
         make_db("needs_decision", "low_confidence:0.40", "端口 8766"),
         ConsolidationPolicy(),
         embedder=embedder,
     )
-    with pytest.raises(ConsolidationError) as exc_info:
-        await svc_non_conflict.resolve_proposal(
-            "pppppppp-pppp-pppp-pppp-pppppppppppp",
-            action="approve",
-            resolved_by="owner",
-        )
-    assert exc_info.value.status == 422 and exc_info.value.code == "validation_failed"
+    res2 = await svc_non_conflict.resolve_proposal(
+        "pppppppp-pppp-pppp-pppp-pppppppppppp",
+        action="approve",
+        resolved_by="owner",
+    )
+    assert res2["status"] == "approved" and res2["merged_memory_id"]

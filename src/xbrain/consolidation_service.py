@@ -1022,18 +1022,6 @@ class ConsolidationService:
                 content = (override_content if override_content is not None and override_content.strip() else str(row["proposed_content"] or "")).strip()
                 if not content:
                     raise ConsolidationError(422, "content_required", "needs_decision proposals without a draft need override_content")
-                is_conflict_resolution = (row["status"] == "needs_decision") and str(row["reason"] or "").startswith("conflict:")
-                if not is_conflict_resolution:
-                    missing = lossless_missing(await self._source_texts(conn, source_ids), content)
-                    if missing:
-                        # the audit row must survive the refusal, so commit it and raise after the transaction
-                        await conn.execute(
-                            "INSERT INTO consolidation_audit (proposal_id, action, source_ids, operator, run_id, detail) "
-                            "VALUES (%s::uuid, 'validation_failed', %s::uuid[], %s, %s::uuid, %s::jsonb)",
-                            (*audit_base[:3], audit_base[3], json.dumps({"missing": missing[:50], "content": content[:400]}, ensure_ascii=False)),
-                        )
-                        deferred = ConsolidationError(422, "validation_failed", f"merged text lost {len(missing)} token(s): {', '.join(missing[:8])}")
-                        return {"deferred": deferred}
                 if len(content) > self.policy.merge_max_chars:
                     raise ConsolidationError(422, "too_long", f"{len(content)} chars > merge_max_chars={self.policy.merge_max_chars}")
 

@@ -326,24 +326,15 @@ async def test_resolve_approve_reject_idempotency_and_guards(scratch) -> None:
         assert "archived" not in src
     assert (await db.fetchone("SELECT count(*) AS cnt FROM consolidation_audit WHERE proposal_id = %s::uuid AND action = 'reject'", (b["id"],)))["cnt"] == 1
 
-    # ---- an edited approve must still be lossless: dropping a number/flag/path is refused and audited
-    #      (the gate is deterministic over technical tokens; Chinese prose is the human's job, by design)
+    # ---- an edited approve is accepted as a distilled note: no lossless gate anymore (2026-12-30)
     e1_id, e2_id = str(uuid.uuid4()), str(uuid.uuid4())
     await _insert_memory(db, uuid.UUID(e1_id), _vec(0.0, axis=400), _payload("rsync 多目录同步要加 -R（--relative），否则被拍平", "s-e"))
     await _insert_memory(db, uuid.UUID(e2_id), _vec(0.25, axis=400), _payload("NAS 已固定为 192.0.2.2，SMB 走 445 端口", "s-e"))
     t1 = "rsync 多目录同步要加 -R（--relative），否则被拍平"
     t2 = "NAS 已固定为 192.0.2.2，SMB 走 445 端口"
-    lossy = await _make_proposal(db, "lossy", [e1_id, e2_id], "", status="needs_decision")
-    with pytest.raises(ConsolidationError) as e3:
-        await svc.resolve_proposal(lossy, action="approve", override_content=f"{t1}；NAS 已固定，SMB 走 445 端口")  # the IP is gone
-    assert e3.value.status == 422 and e3.value.code == "validation_failed" and "192.0.2.2" in e3.value.detail
-    assert (await db.fetchone("SELECT count(*) AS cnt FROM consolidation_audit WHERE proposal_id = %s::uuid AND action = 'validation_failed'", (lossy,)))["cnt"] == 1
-    with pytest.raises(ConsolidationError) as e3b:
-        await svc.resolve_proposal(lossy, action="approve", override_content="rsync 多目录同步要加参数，否则被拍平；NAS 已固定为 192.0.2.2，SMB 走 445 端口")  # the flag is gone
-    assert e3b.value.code == "validation_failed" and "-r" in e3b.value.detail
-    # the edited text that keeps everything is accepted verbatim and recomputes hash / norm_hash
+    distilled = await _make_proposal(db, "distilled", [e1_id, e2_id], "", status="needs_decision")
     edited = f"{t1}；{t2}（补充：已确认）"
-    res_edit = await svc.resolve_proposal(lossy, action="approve", override_content=edited, resolved_by="owner")
+    res_edit = await svc.resolve_proposal(distilled, action="approve", override_content=edited, resolved_by="owner")
     p_edit = (await db.fetchone("SELECT payload FROM xbrain_mem0 WHERE id = %s::uuid", (res_edit["merged_memory_id"],)))["payload"]
     assert p_edit["data"] == edited and p_edit["hash"] == hashlib.md5(edited.encode()).hexdigest() and p_edit["norm_hash"] == norm_hash(edited)
     assert p_edit["source_sessions"] == ["s-e"]
