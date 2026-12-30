@@ -6,14 +6,14 @@
     <description>xBrain macOS updates</description>
     <language>en</language>
     <item>
-      <title>xBrain 0.1.0-alpha.18</title>
-      <pubDate>Wed, 30 Dec 2026 07:01:29 GMT</pubDate>
-      <sparkle:version>22</sparkle:version>
-      <sparkle:shortVersionString>0.1.0-alpha.18</sparkle:shortVersionString>
+      <title>xBrain 0.1.0-alpha.19</title>
+      <pubDate>Wed, 30 Dec 2026 08:11:56 GMT</pubDate>
+      <sparkle:version>23</sparkle:version>
+      <sparkle:shortVersionString>0.1.0-alpha.19</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
       <sparkle:channel>alpha</sparkle:channel>
-      <description><![CDATA[<h3>What's Changed</h3><ul><li>fix(consolidation): wire the embedder into the manual CLI so auto-approve can run (9dc583b)</li><li>chore(consolidation): policy defaults for group merge + distill (cluster cap, target/max chars) (4db113d)</li><li>feat(consolidation): allow distilled merges through the approval transaction (49facb3)</li><li>feat(consolidation): distill-style group merge (N members, no lossless rejection) (aab83dc)</li><li>feat(consolidation): cluster-level candidates and queue rows (member_ids) (002dade)</li><li>feat(consolidation): cluster pure helpers + policy knobs for group merge (e2c6807)</li></ul>]]></description>
-      <enclosure url="https://github.com/ttskym/xbrain/releases/download/v0.1.0-alpha.18/xBrain-0.1.0-alpha.18-macos-arm64.dmg" length="197572236" type="application/octet-stream" sparkle:edSignature="0l8BMKyyUu0RXwbjxM4GslthUdeY/Pv/RremvuA2aRsz2bHsg22huRVIc7DKFcDglrfnuhhVMZIqsRbJt05rCA==" />
+      <description><![CDATA[<h3>What's Changed</h3><ul><li>feat(integrations): add Kimi CLI to client integrations (edde7b0)</li><li>fix(macos): combine sidebar inbox badge and prevent multi-digit wrapping (531c036)</li></ul>]]></description>
+      <enclosure url="https://github.com/ttskym/xbrain/releases/download/v0.1.0-alpha.19/xBrain-0.1.0-alpha.19-macos-arm64.dmg" length="203453644" type="application/octet-stream" sparkle:edSignature="KvVp9qMQaInIBNBibeuCcPi8GN1z+2bAe3vp8lqCzu1IHJn4to5Cuw5EX36/JcKh5quhCI5nIWuewC8/WXlvAw==" />
     </item>
   </channel>
 </rss>
