@@ -6,14 +6,14 @@
     <description>xBrain macOS updates</description>
     <language>en</language>
     <item>
-      <title>xBrain 0.1.0-alpha.16</title>
-      <pubDate>Mon, 28 Dec 2026 02:13:55 GMT</pubDate>
-      <sparkle:version>20</sparkle:version>
-      <sparkle:shortVersionString>0.1.0-alpha.16</sparkle:shortVersionString>
+      <title>xBrain 0.1.0-alpha.17</title>
+      <pubDate>Wed, 30 Dec 2026 03:27:19 GMT</pubDate>
+      <sparkle:version>21</sparkle:version>
+      <sparkle:shortVersionString>0.1.0-alpha.17</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
       <sparkle:channel>alpha</sparkle:channel>
-      <description><![CDATA[<h3>What's Changed</h3><ul><li>perf(mcp): compact kb_tree, kb_search, kb_get, and short_memory payloads (4580085)</li></ul>]]></description>
-      <enclosure url="https://github.com/ttskym/xbrain/releases/download/v0.1.0-alpha.16/xBrain-0.1.0-alpha.16-macos-arm64.dmg" length="209161446" type="application/octet-stream" sparkle:edSignature="4KaMhJhG0pUmqsoZ+rDK6YeBqBfCx6rnuxsk8rrBS37/4Zt2pQShyGkNd8LtX3i1Ov0cZDJJ2/yLKYtjFb0MAw==" />
+      <description><![CDATA[<h3>What's Changed</h3><ul><li>chore(consolidation): drop the launchd installer (superseded by the in-server scheduler) (5cabd29)</li><li>feat(server): start the daily consolidation scheduler in the lifespan (7999b86)</li><li>refactor(consolidation): share the single-flight run registry with the scheduler (8b09b9f)</li><li>feat(consolidation): in-server daily scheduler (slot/due pure checks + loop) (d4fec22)</li><li>fix(consolidation): resolve the nightly CLI policy the same way the server does (f471388)</li></ul>]]></description>
+      <enclosure url="https://github.com/ttskym/xbrain/releases/download/v0.1.0-alpha.17/xBrain-0.1.0-alpha.17-macos-arm64.dmg" length="202325859" type="application/octet-stream" sparkle:edSignature="lUt1g1maLTtnxQsr+AjGFmzfAmISihLYF6kugFPU7y5ZKt7nY6X3VxkhD09DHuHrX9OHIx2HXXcinky0qf+CAQ==" />
     </item>
   </channel>
 </rss>
