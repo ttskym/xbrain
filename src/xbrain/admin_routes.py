@@ -25,7 +25,7 @@ from xbrain.config_service import (
     upsert_llm_provider,
 )
 from xbrain.text_utils import scrub_secrets
-from xbrain.consolidation_service import ConsolidationError, ConsolidationService
+from xbrain.consolidation_service import ConsolidationError, ConsolidationService, RUN_TASKS, run_in_progress
 from xbrain.embedder import HotSwappableEmbedder, build_embedder
 from xbrain.policy import deep_merge_policy, detect_git_remote, parse_policy_dict, save_policy_config
 from xbrain.reembed_service import ReembedService, count_vector_rows, get_db_embedding_fingerprint
@@ -33,10 +33,6 @@ from xbrain.short_term_service import validate_scope_key
 from xbrain.truth_service import TruthTooLongError, truth_too_long_payload
 
 logger = logging.getLogger(__name__)
-
-# Background consolidation runs started through the admin API (one at a time; the worker also holds
-# a PG advisory lock, this just keeps the API from spawning a second task).
-_RUNTIME_TASKS: dict[str, asyncio.Task] = {}
 
 _LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient"}
 
@@ -808,8 +804,7 @@ def create_admin_router(get_rt: Callable[[str], Any]) -> APIRouter:
             raise HTTPException(status_code=409, detail={"error": "disabled", "hint": "consolidation.enabled is false in policy"})
         if req.confirm != "apply":
             raise HTTPException(status_code=400, detail={"error": "confirm_required", "hint": "a real run needs confirm: apply"})
-        task = _RUNTIME_TASKS.get("consolidation") if isinstance(_RUNTIME_TASKS, dict) else None
-        if task is not None and not task.done():
+        if run_in_progress():
             raise HTTPException(status_code=409, detail={"error": "already_running", "hint": "a consolidation run is still active"})
         run_id = await svc.start_run(req.mode)  # opened here so the response can carry it before the task starts
         loop = asyncio.get_running_loop()
@@ -820,7 +815,7 @@ def create_admin_router(get_rt: Callable[[str], Any]) -> APIRouter:
             except Exception:  # noqa: BLE001 - `run` already recorded `failed` on the run row; the task must still end quietly
                 logger.exception("consolidation run %s (%s) failed", run_id, req.mode)
 
-        _RUNTIME_TASKS["consolidation"] = loop.create_task(_body())
+        RUN_TASKS["consolidation"] = loop.create_task(_body())
         return {"dry_run": False, "mode": req.mode, "run_id": run_id, "status": "started"}
 
     @router.get("/rules-block")

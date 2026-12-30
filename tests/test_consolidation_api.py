@@ -14,8 +14,7 @@ from unittest.mock import AsyncMock, MagicMock
 from fastapi.testclient import TestClient
 
 from xbrain.server import create_app
-from xbrain.admin_routes import _RUNTIME_TASKS
-from xbrain.consolidation_service import ConsolidationError, ConsolidationService
+from xbrain.consolidation_service import ConsolidationError, ConsolidationService, RUN_TASKS
 
 
 class FakeService:
@@ -78,7 +77,7 @@ def test_resolve_maps_service_errors_to_http_codes() -> None:
 
 
 def _finished_task():
-    task = _RUNTIME_TASKS["consolidation"]
+    task = RUN_TASKS["consolidation"]
     for _ in range(200):  # the body runs on the app's loop; give it a moment
         if task.done():
             break
@@ -104,12 +103,12 @@ def test_run_endpoint_defaults_to_dry_run_and_gates_real_runs() -> None:
     _finished_task()
     fake.run.assert_awaited_once_with("full", force=True, run_id="run-1")  # one orchestration, shared with the CLI and the launchd job
     # a still-running task refuses a second start (the route only asks whether the task is done)
-    _RUNTIME_TASKS["consolidation"] = SimpleNamespace(done=lambda: False)
+    RUN_TASKS["consolidation"] = SimpleNamespace(done=lambda: False)
     try:
         again = c.post("/api/v1/admin/consolidation/run", json={"mode": "incremental", "dry_run": False, "confirm": "apply"})
         assert again.status_code == 409 and again.json()["detail"]["error"] == "already_running"
     finally:
-        _RUNTIME_TASKS.pop("consolidation", None)
+        RUN_TASKS.pop("consolidation", None)
 
 
 def test_run_mode_auto_is_the_scheduled_shape_and_dry_runs_pass_through() -> None:
@@ -121,7 +120,7 @@ def test_run_mode_auto_is_the_scheduled_shape_and_dry_runs_pass_through() -> Non
     fake.dry_run_report.return_value = {**fake.dry_run_report.return_value, "mode": "auto"}
     assert c.post("/api/v1/admin/consolidation/run", json={"mode": "auto", "sample": 5}).json()["mode"] == "auto"
     fake.dry_run_report.assert_awaited_with("auto", sample=5)
-    _RUNTIME_TASKS.pop("consolidation", None)
+    RUN_TASKS.pop("consolidation", None)
 
 
 def test_run_crash_is_recorded_by_the_service_and_does_not_kill_the_task() -> None:
@@ -133,7 +132,7 @@ def test_run_crash_is_recorded_by_the_service_and_does_not_kill_the_task() -> No
     assert task.exception() is None  # `run` already put `failed` on the run row; the background task itself ends quietly
     fake.run.side_effect = None
     assert c.post("/api/v1/admin/consolidation/run", json={"mode": "full", "dry_run": False, "confirm": "apply"}).status_code == 200  # next run can start
-    _RUNTIME_TASKS.pop("consolidation", None)
+    RUN_TASKS.pop("consolidation", None)
 
 
 def test_kill_switch_blocks_real_runs_but_not_dry_runs() -> None:
@@ -145,12 +144,12 @@ def test_kill_switch_blocks_real_runs_but_not_dry_runs() -> None:
     blocked = c.post("/api/v1/admin/consolidation/run", json={"mode": "full", "dry_run": False, "confirm": "apply"})
     assert blocked.status_code == 409 and blocked.json()["detail"]["error"] == "disabled"
     fake.start_run.assert_not_awaited() and fake.run.assert_not_awaited()    # no run row, no task
-    assert "consolidation" not in _RUNTIME_TASKS
+    assert "consolidation" not in RUN_TASKS
     # hot re-enable through the policy block restores real runs
     fake.policy.enabled = True
     assert c.post("/api/v1/admin/consolidation/run", json={"mode": "full", "dry_run": False, "confirm": "apply"}).status_code == 200
     _finished_task()
-    _RUNTIME_TASKS.pop("consolidation", None)
+    RUN_TASKS.pop("consolidation", None)
 
 
 def test_delete_sources_endpoint_maps_the_service() -> None:
