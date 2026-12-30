@@ -56,7 +56,9 @@ consolidation:
   max_lineage: 8                 # originals behind one merged memory before it is flagged needs_decision
   max_clusters_per_run: 20
   max_llm_calls_per_run: 20
-  merge_max_chars: 2000
+  max_cluster_size: 6            # members per cluster before keeping the core sub-cluster
+  merge_target_chars: 400        # distilled merged memory target length (prompt hint)
+  merge_max_chars: 800           # over this a draft goes to needs_decision/too_long
   min_confidence: 0.7
   queue_ttl_days: 180
   full_enqueue_limit: 3000
