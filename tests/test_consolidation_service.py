@@ -651,6 +651,42 @@ def test_cli_auto_dry_run_reports_the_plan_and_writes_nothing(tmp_path, monkeypa
     assert e.value.code == 2  # argparse rejects unknown modes
 
 
+def test_cli_policy_path_follows_policy_config_path_from_env(tmp_path, monkeypatch) -> None:
+    """The server resolves POLICY_CONFIG_PATH from .env; the CLI must read the same file.
+
+    Regression for the 2026-12-23→29 drift: the server (and the console's policy edits) used
+    ~/.xbrain/policy.yaml while the nightly CLI silently read the repo's template copy, so
+    auto_approve_clean never applied to the nightly run.
+    """
+    import importlib.util
+
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("POLICY_CONFIG_PATH", raising=False)
+    spec = importlib.util.spec_from_file_location("consolidate_c3_policy", ROOT / "scripts" / "consolidate_c3.py")
+    cli = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(cli)
+
+    live = tmp_path / "live-policy.yaml"
+    live.write_text("consolidation:\n  enabled: true\n  auto_approve_clean: true\n", encoding="utf-8")
+    env = tmp_path / ".env"
+    env.write_text(f"DATABASE_URL=postgresql://xbrain:pw@127.0.0.1:5432/xbrain\nPOLICY_CONFIG_PATH={live}\n", encoding="utf-8")
+
+    assert cli._resolve_policy_path(None, cli._load_env(env)) == (live, "POLICY_CONFIG_PATH")
+    explicit = tmp_path / "explicit.yaml"
+    assert cli._resolve_policy_path(explicit, cli._load_env(env)) == (explicit, "--policy")  # an explicit flag still wins
+    assert cli._resolve_policy_path(None, {})[0] == ROOT / "policy.yaml"  # no env var → the repo template, as before
+
+    # end-to-end: the dry-run report carries the flag from the env-pointed file, not the template
+    db = FakeDB()
+    db.memories = dict(ART)
+    db.knn_rows = [dict(ART_PAIR[0])]
+    monkeypatch.setattr(cli, "Database", lambda dsn: db)
+    out_path = tmp_path / "report.json"
+    rc = cli.main(["--mode", "auto", "--dry-run", "--env", str(env), "--out", str(out_path), "--sample", "0"])
+    assert rc == 0 and json.loads(out_path.read_text(encoding="utf-8"))["policy"]["auto_approve_clean"] is True
+
+
 def test_classify_merge_preserves_recommended_draft_and_notes_on_conflict() -> None:
     pol = ConsolidationPolicy()
     parsed = {

@@ -113,6 +113,19 @@ def test_schedule_follows_policy_daily_at(tmp_path: Path) -> None:
     assert pl["StartCalendarInterval"] == {"Hour": 0, "Minute": 7}
 
 
+def test_policy_file_follows_policy_config_path_from_env(tmp_path: Path) -> None:
+    """Without --policy the installer resolves POLICY_CONFIG_PATH from the env file the same way
+    the server does — never silently the repo's template copy."""
+    env, _ = _inputs(tmp_path, daily_at="04:17")
+    live = tmp_path / "live-policy.yaml"
+    live.write_text('consolidation:\n  daily_at: "05:42"\n', encoding="utf-8")
+    env.write_text(env.read_text(encoding="utf-8") + f"POLICY_CONFIG_PATH={live}\n", encoding="utf-8")
+    r = _run(["--print", "--env", str(env)], _env(tmp_path, fake_launchctl=False))
+    assert r.returncode == 0, r.stderr
+    pl = plistlib.loads(r.stdout.encode("utf-8"))
+    assert pl["StartCalendarInterval"] == {"Hour": 5, "Minute": 42}
+
+
 def test_print_fails_closed_on_a_bad_schedule_or_a_missing_db_name(tmp_path: Path) -> None:
     env, policy = _inputs(tmp_path, daily_at="25:99")
     r = _run(["--print", "--env", str(env), "--policy", str(policy)], _env(tmp_path, fake_launchctl=False))

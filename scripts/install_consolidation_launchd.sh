@@ -7,9 +7,10 @@
 #   scripts/install_consolidation_launchd.sh --status       # is the job loaded?
 #   scripts/install_consolidation_launchd.sh --uninstall    # unload it and remove the plist
 #
-# The schedule comes from policy.yaml (consolidation.daily_at, default 04:17) and the database name
-# from .env (DATABASE_URL) — nothing else is read from .env, and no password ever reaches the plist,
-# the log or the output. The job runs the CLI in `auto` mode with the repo's own interpreter:
+# The schedule comes from the policy file (consolidation.daily_at, default 04:17), found the same
+# way the server finds it (POLICY_CONFIG_PATH in .env), and the database name from .env
+# (DATABASE_URL) — no password ever reaches the plist, the log or the output. The job runs the CLI
+# in `auto` mode with the repo's own interpreter:
 #
 #   <repo>/.venv/bin/python <repo>/scripts/consolidate_c3.py --mode auto --apply --db-name <db>
 #
@@ -17,8 +18,9 @@
 # goes to /tmp/xbrain-consolidation.log. The job does not touch the NAS and needs no network-volume
 # permission. launchd runs a missed StartCalendarInterval on wake, so a sleeping Mac catches up.
 #
-# Options: --env FILE and --policy FILE (default: the repo's own). XBRAIN_LAUNCHD_LABEL and
-# XBRAIN_CONSOLIDATION_LOG override the label and the log path.
+# Options: --env FILE and --policy FILE (default: POLICY_CONFIG_PATH from the env file, resolved
+# the same way the server does; falls back to the repo's own policy.yaml). XBRAIN_LAUNCHD_LABEL
+# and XBRAIN_CONSOLIDATION_LOG override the label and the log path.
 #
 # Enabling the daily run is a deliberate decision (design D3): nothing is installed unless asked.
 set -euo pipefail
@@ -29,13 +31,13 @@ CLI="$REPO_ROOT/scripts/consolidate_c3.py"
 LABEL="${XBRAIN_LAUNCHD_LABEL:-dev.xbrain.consolidation}"
 LOG_FILE="${XBRAIN_CONSOLIDATION_LOG:-/tmp/xbrain-consolidation.log}"
 ENV_FILE="$REPO_ROOT/.env"
-POLICY_FILE="$REPO_ROOT/policy.yaml"
+POLICY_FILE=""  # resolved below: --policy wins, else POLICY_CONFIG_PATH from the env file
 PLIST_FILE="$HOME/Library/LaunchAgents/$LABEL.plist"
 DOMAIN="gui/$(id -u)"
 ACTION="print"
 
 usage() {
-  sed -n '2,23p' "${BASH_SOURCE[0]}" | sed -e 's/^# \{0,1\}//' -e '$d'
+  sed -n '2,24p' "${BASH_SOURCE[0]}" | sed -e 's/^# \{0,1\}//' -e '$d'
 }
 
 die() {
@@ -57,6 +59,30 @@ done
 # ---- schedule: read through the real policy parser (validation included), never by grepping YAML
 if [ ! -x "$PY" ]; then
   die "$PY not found — create the virtualenv first"
+fi
+# ---- policy file: an explicit --policy wins; otherwise follow POLICY_CONFIG_PATH from the env
+# file exactly like the server (resolve_config_path), so the job reads the same policy as the
+# server instead of silently drifting to the repo's template copy
+if [ -z "$POLICY_FILE" ]; then
+  POLICY_FILE="$("$PY" - "$REPO_ROOT" "$ENV_FILE" <<'PYEOF'
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(sys.argv[1]) / "src"))
+from xbrain.config import resolve_config_path
+
+env: dict[str, str] = {}
+p = Path(sys.argv[2])
+if p.is_file():
+    for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            env[k.strip()] = v.strip().strip('"').strip("'")
+configured = (env.get("POLICY_CONFIG_PATH") or "").strip() or "policy.yaml"
+print(resolve_config_path(configured, "policy.yaml", cwd=Path(sys.argv[1])))
+PYEOF
+)" || die "failed to resolve the policy file from $ENV_FILE"
 fi
 DAILY_AT="$("$PY" - "$REPO_ROOT" "$POLICY_FILE" <<'PYEOF'
 import sys

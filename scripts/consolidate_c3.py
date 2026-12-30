@@ -33,6 +33,7 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
+from xbrain.config import resolve_config_path  # noqa: E402
 from xbrain.consolidation_service import ConsolidationError, ConsolidationService  # noqa: E402
 from xbrain.db import Database  # noqa: E402
 from xbrain.policy import load_policy_config  # noqa: E402
@@ -77,6 +78,20 @@ def _db_name(dsn: str) -> str:
     return dsn.rsplit("/", 1)[-1].split("?")[0] if "/" in dsn else dsn
 
 
+def _resolve_policy_path(cli_policy: Path | None, env: dict[str, str]) -> tuple[Path, str]:
+    """Resolve the policy file with the same rule as the server (``resolve_config_path``).
+
+    An explicit ``--policy`` wins. Otherwise ``POLICY_CONFIG_PATH`` from the env file (then the
+    process environment) decides, so the CLI can never silently read the repo's template copy
+    while the server was pointed at a different file.
+    """
+    if cli_policy is not None:
+        return Path(cli_policy), "--policy"
+    configured = (env.get("POLICY_CONFIG_PATH") or os.environ.get("POLICY_CONFIG_PATH") or "policy.yaml").strip()
+    source = "POLICY_CONFIG_PATH" if configured != "policy.yaml" else "default"
+    return resolve_config_path(configured, "policy.yaml", cwd=REPO_ROOT), source
+
+
 def _print_report(report: dict[str, Any]) -> None:
     stats = report["stats"]
     plan = report["plan"]
@@ -105,7 +120,11 @@ async def _run(args: argparse.Namespace) -> int:
     if not dsn:
         print("ERROR: DATABASE_URL missing in .env", file=sys.stderr)
         return 2
-    policy = load_policy_config(args.policy).consolidation
+    policy_path, policy_source = _resolve_policy_path(args.policy, env)
+    policy = load_policy_config(policy_path).consolidation
+    # first line of every log: which policy was read and the switches that drive this run's behavior
+    print(f"policy: {policy_path} (resolved from {policy_source}) consolidation.enabled={policy.enabled} "
+          f"auto_approve_clean={policy.auto_approve_clean}", flush=True)
     if not policy.enabled and not args.dry_run:
         print("consolidation is disabled in policy (consolidation.enabled=false); nothing to do", file=sys.stderr)
         return 0
@@ -150,7 +169,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--sample", type=int, default=30, help="calibration sample size for --dry-run")
     ap.add_argument("--out", default="", help="write the dry-run JSON report here")
     ap.add_argument("--env", type=Path, default=REPO_ROOT / ".env")
-    ap.add_argument("--policy", type=Path, default=REPO_ROOT / "policy.yaml")
+    ap.add_argument("--policy", type=Path, default=None,
+                    help="policy file (default: POLICY_CONFIG_PATH from .env, resolved like the server; falls back to the repo's policy.yaml)")
     ap.add_argument("--base-url", default="", help="server base URL for the internal LLM endpoint (default XBRAIN_URL or 127.0.0.1:8765)")
     args = ap.parse_args(argv)
     if not args.apply and not args.dry_run:
