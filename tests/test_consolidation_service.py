@@ -126,7 +126,7 @@ def test_classify_merge_pending_conflict_low_confidence_too_long_lineage() -> No
     assert r.status == "needs_decision" and "lineage_exceeded" in r.reason and r.content
     lossy = {"merged_content": "Artex 见面会议程；要做分享 PPT", "confidence": 0.95, "conflicts": [], "notes": ""}
     r = classify_merge(parsed=lossy, originals=originals, lineage=2, policy=pol)
-    assert r.status == "rejected" and "lossless" in r.reason and "2026-11-18" in r.missing and "3" in r.missing
+    assert r.status == "pending" and r.missing  # distilled text is no longer rejected; missing is recorded
     empty = {"merged_content": "", "confidence": 0.95, "conflicts": [], "notes": ""}
     r = classify_merge(parsed=empty, originals=originals, lineage=2, policy=pol)
     assert r.status == "needs_decision" and "no_content" in r.reason
@@ -376,17 +376,16 @@ async def test_worker_merges_skips_archived_and_respects_backlog_and_llm_cap() -
     assert r["processed"] == 2 and r["llm_calls"] == 2
 
 
-async def test_worker_rejects_lossy_merges_without_creating_a_proposal() -> None:
+async def test_worker_accepts_distilled_merge_without_lossless_rejection() -> None:
     db = FakeDB()
     db.memories = {"a1": _mem("端口 8765 不能用，改用 rsync -R"), "a2": _mem("端口 8765 rsync -R 不能用，已验证")}
     db.queue = [{"id": "q1", "fingerprint": pair_fingerprint("a1", "a2"), "left_id": "a1", "right_id": "a2", "status": "queued", "priority": 0.1, "attempts": 0}]
 
-    async def lossy(payload: dict[str, Any], task_type: str = "bulk_ingest") -> dict[str, Any]:
-        return {"choices": [{"message": {"content": json.dumps({"merged_content": "端口 8765 改用 rsync", "confidence": 0.95, "conflicts": [], "notes": ""})}}]}
+    async def distilled(payload: dict[str, Any], task_type: str = "bulk_ingest") -> dict[str, Any]:
+        return {"choices": [{"message": {"content": json.dumps({"merged_content": "端口 8765 改用 rsync -R（已验证）", "confidence": 0.95, "conflicts": [], "notes": ""})}}]}
 
-    report = await _svc(db, llm=lossy).process_queue()
-    assert report["processed"] == 1 and report["rejected"] == 1 and db.proposals == []
-    assert db.queue[0]["status"] == "skipped" and "lossless" in db.queue[0]["last_error"]
+    report = await _svc(db, llm=distilled).process_queue()
+    assert report["processed"] == 1 and report["rejected"] == 0 and len(db.proposals) == 1
 
 
 async def test_expire_stale_uses_policy_ttl() -> None:
@@ -885,7 +884,7 @@ def test_process_queue_auto_approves_clean_when_enabled() -> None:
                 "id-4": {"data": "fact d", "archived": "false"},
             }
         )
-        svc.merge_pair = AsyncMock(  # type: ignore[method-assign]
+        svc.merge_group = AsyncMock(  # type: ignore[method-assign]
             side_effect=[
                 MergeResult(status="pending", content="clean merge", reason="same", conflicts=[]),
                 MergeResult(status="needs_decision", content="conflict merge", reason="diff", conflicts=["port"]),
@@ -1047,3 +1046,33 @@ async def test_build_candidates_returns_clusters_and_enqueue_stores_members() ->
     assert n == 1
     assert db.queue[0]["member_ids"] == ["a1", "a2", "a3"]
     assert "member_ids" in next(s for s, _ in db.statements if "INSERT INTO c3_consolidation_queue" in s)
+
+
+def test_classify_merge_no_longer_rejects_lossy_and_group_merge_accepts_many() -> None:
+    pol = ConsolidationPolicy()
+    parsed = {"merged_content": "Artex 见面会：3 个分享 + 分享 PPT 议程", "confidence": 0.95, "conflicts": [], "notes": ""}
+    r = classify_merge(parsed=parsed, originals=["2026-11-18 Artex 见面会议程 3 个分享", "要做分享 PPT"], lineage=2, policy=pol)
+    assert r.status == "pending"  # no lossless rejection anymore
+    long_parsed = {**parsed, "merged_content": parsed["merged_content"] + "细节" * 500}
+    assert classify_merge(parsed=long_parsed, originals=["a"], lineage=2, policy=pol).status == "needs_decision"
+
+
+async def test_merge_group_sends_all_members_to_llm_and_distills() -> None:
+    captured: list[dict[str, Any]] = []
+
+    async def llm(payload: dict[str, Any], task_type: str = "bulk_ingest") -> dict[str, Any]:
+        captured.append(payload)
+        body = {"merged_content": "合并结论：Artex 见面会 3 个分享，要做 PPT 议程", "confidence": 0.95, "conflicts": [], "notes": ""}
+        return {"choices": [{"message": {"content": json.dumps(body, ensure_ascii=False)}}]}
+
+    members = [
+        ("a1", {"data": "2026-11-18 Artex 见面会议程 3 个分享", "created_at": "2026-12-01T00:00:00Z"}),
+        ("a2", {"data": "Artex 2026-11-18 要做分享 PPT", "created_at": "2026-12-01T00:00:00Z"}),
+        ("a3", {"data": "Artex 见面会 PPT 议程", "created_at": "2026-12-01T00:00:00Z"}),
+    ]
+    svc = ConsolidationService(FakeDB(), ConsolidationPolicy(), llm=llm, now=lambda: NOW)
+    res = await svc.merge_group(members)
+    assert res.status == "pending"
+    user = json.loads(captured[0]["messages"][1]["content"])
+    assert "memories" in user and len(user["memories"]) == 3
+    assert "distill" in captured[0]["messages"][0]["content"].lower() or "提炼" in captured[0]["messages"][0]["content"]

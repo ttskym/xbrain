@@ -448,25 +448,25 @@ class Candidate:
 
 # ---------------------------------------------------------------- strict merge + gate
 
-STRICT_MERGE_SYSTEM_PROMPT = (
-    "You merge two memory notes that may describe the same event or fact. Answer in strict JSON only:\n"
+DISTILL_MERGE_SYSTEM_PROMPT = (
+    "You merge several memory notes that describe the same event or fact into ONE distilled note. "
+    "Answer in strict JSON only:\n"
     '{"merged_content": "...", "confidence": 0.0-1.0, "conflicts": [{"slot": "...", "values": ["...", "..."]}], "notes": ""}\n'
     "Rules:\n"
-    "1. merged_content is a LOSSLESS UNION of both notes: keep every distinct detail (dates, numbers, paths, "
-    "commands, names, negations, todos); only remove sentences that say exactly the same thing; never summarize, "
-    "compress or paraphrase away detail.\n"
-    "2. Write in the majority language of the two notes; keep technical identifiers verbatim.\n"
-    "3. Two notes about different things (same topic, different events) are NOT a conflict: set confidence <= 0.3 "
-    "and merged_content to \"\".\n"
-    "4. A conflict is the same slot with contradictory or evolving values (e.g. port 8765 vs 8766, v1.2 vs v1.3, "
-    "\"not yet decided\" vs \"decided\", early assumption vs verified test). Report it in `conflicts` using a concise "
-    "natural-language phrase in the majority language for `slot` (NEVER raw English snake_case). Always write 1-2 clear "
-    "sentences in `notes` (majority language) explaining what changed/conflicted based on `created_at` and tentative vs "
-    "decided wording, and which conclusion is recommended. ALWAYS provide a clean, editable starting draft in "
-    "`merged_content` (preferring the more concrete, empirically verified, or newer conclusion, and keeping all "
-    "non-conflicting details from both notes so the user never faces a blank box). Set confidence >= 0.8.\n"
-    "5. Otherwise set conflicts to [] and confidence to how sure you are that both notes describe the same thing."
+    "1. merged_content is a DISTILLED CONCLUSION, not a concatenation: keep the final state/decision, still-valid key "
+    "details (dates, numbers, paths, commands, names, constraints), and a one-sentence correction history if something "
+    "changed ('此前以为 X，实际是 Y'); drop duplicate wording and process detail; never invent facts not in the notes.\n"
+    "2. Target about {target} characters (Chinese) — shorter is fine, never exceed {limit}.\n"
+    "3. Write in the majority language of the notes; keep technical identifiers verbatim.\n"
+    "4. Notes about different things (same topic, different events) are NOT a conflict: set confidence <= 0.3 and "
+    "merged_content to \"\".\n"
+    "5. A conflict is the same slot with contradictory or evolving values: report it in `conflicts` with a concise "
+    "natural-language `slot` (NEVER raw English snake_case), 1-2 clear sentences in `notes` explaining what "
+    "changed/conflicted and which conclusion is recommended, and ALWAYS provide a clean editable draft in "
+    "`merged_content` (prefer the more concrete/verified/newer conclusion, keep non-conflicting details). Set confidence >= 0.8.\n"
+    "6. Otherwise set conflicts to [] and confidence to how sure you are that the notes describe the same thing."
 )
+STRICT_MERGE_SYSTEM_PROMPT = DISTILL_MERGE_SYSTEM_PROMPT  # backward-compatible name
 
 CONFLICT_TRUTH_REFINE_PROMPT = (
     "You are refining a memory merge conflict using current authoritative truths (C1) as read-only context. "
@@ -494,8 +494,9 @@ class MergeResult:
 def classify_merge(
     *, parsed: dict[str, Any], originals: list[str], lineage: int, policy: ConsolidationPolicy, min_confidence: float | None = None
 ) -> MergeResult:
-    """Decide what a parsed LLM merge becomes (design §5). Order matters: conflicts and an empty
-    draft need a human; a lossy draft is rejected outright; length / confidence / lineage only flag."""
+    """Decide what a parsed LLM merge becomes (design 2026-12-30: distill). Order matters: conflicts
+    and an empty draft need a human; length / confidence / lineage only flag. A distilled note no
+    longer has to keep every token of the originals (lossless_missing is recorded, not enforced)."""
     content = str(parsed.get("merged_content") or "").strip()
     conflicts = [c for c in (parsed.get("conflicts") or []) if isinstance(c, dict)]
     notes = str(parsed.get("notes") or "").strip()
@@ -510,8 +511,6 @@ def classify_merge(
     if not content:
         return MergeResult("needs_decision", "", "no_content", conflicts)
     missing = lossless_missing(originals, content)
-    if missing:
-        return MergeResult("rejected", content, "lossless_check_failed", conflicts, missing)
     if len(content) > policy.merge_max_chars:
         return MergeResult("needs_decision", content, "too_long", conflicts, missing)
     if confidence < (policy.min_confidence if min_confidence is None else min_confidence):
@@ -769,19 +768,25 @@ class ConsolidationService:
             logger.debug("consolidation truth enrichment skipped: %s", exc)
             return []
 
-    async def merge_pair(self, left: dict[str, Any], right: dict[str, Any], *, left_id: str, right_id: str) -> MergeResult:
-        originals = [str(left.get("data") or ""), str(right.get("data") or "")]
-        lineage = (len(lineage_of(left)) or 1) + (len(lineage_of(right)) or 1)
+    async def merge_group(self, members: list[tuple[str, dict[str, Any]]]) -> MergeResult:
+        """Merge N memories of one cluster into one distilled note (design 2026-12-30)."""
         if self.llm is None:
             raise RuntimeError("consolidation worker has no LLM (router) configured")
+        originals = [str(p.get("data") or "") for _, p in members]
+        lineage = sum((len(lineage_of(p)) or 1) for _, p in members)
         user_payload = {
-            "memory_a": {"id": left_id[:8], "text": originals[0], "source": left.get("source"), "created_at": left.get("created_at")},
-            "memory_b": {"id": right_id[:8], "text": originals[1], "source": right.get("source"), "created_at": right.get("created_at")},
+            "memories": [
+                {"id": mid[:8], "text": str(p.get("data") or ""), "source": p.get("source"), "created_at": p.get("created_at")}
+                for mid, p in members
+            ]
         }
+        system = DISTILL_MERGE_SYSTEM_PROMPT.replace("{target}", str(self.policy.merge_target_chars)).replace(
+            "{limit}", str(self.policy.merge_max_chars)
+        )
         resp = await self.llm(
             {
                 "messages": [
-                    {"role": "system", "content": STRICT_MERGE_SYSTEM_PROMPT},
+                    {"role": "system", "content": system},
                     {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
                 ],
                 "response_format": {"type": "json_object"},
@@ -795,7 +800,7 @@ class ConsolidationService:
             raise ValueError("merge output is not a JSON object")
         result = classify_merge(parsed=parsed, originals=originals, lineage=lineage, policy=self.policy)
         if result.status == "needs_decision" and result.conflicts:
-            truths = await self._fetch_related_truths(f"{originals[0]}\n{originals[1]}")
+            truths = await self._fetch_related_truths("\n".join(originals))
             if truths:
                 refine_payload = {
                     **user_payload,
@@ -833,6 +838,10 @@ class ConsolidationService:
                     logger.debug("consolidation conflict refinement failed: %s", exc)
         return result
 
+    async def merge_pair(self, left: dict[str, Any], right: dict[str, Any], *, left_id: str, right_id: str) -> MergeResult:
+        """Backward-compatible thin wrapper: a 2-member group."""
+        return await self.merge_group([(left_id, left), (right_id, right)])
+
     async def process_queue(self, *, run_id: str | None = None, force: bool = False) -> dict[str, int | str]:
         """Take ≤ max pairs off the queue (single worker via advisory lock), merge, store proposals."""
         report: dict[str, int | str] = {
@@ -856,30 +865,29 @@ class ConsolidationService:
                 await self.expire_stale()
                 limit = min(self.policy.max_clusters_per_run, self.policy.max_llm_calls_per_run)
                 rows = await self.db.fetchall(
-                    "SELECT id::text AS id, left_id::text AS left_id, right_id::text AS right_id, attempts, fingerprint, "
-                    "distance, signals::text AS signals "
+                    "SELECT id::text AS id, left_id::text AS left_id, right_id::text AS right_id, member_ids::text[] AS member_ids, "
+                    "attempts, fingerprint, distance, signals::text AS signals "
                     "FROM c3_consolidation_queue WHERE status = 'queued' ORDER BY priority ASC, enqueued_at ASC LIMIT %s",
                     (limit,),
                 )
                 for row in rows:
                     await self._set_queue(row["id"], "processing")
-                    payloads = await self.load_payloads([row["left_id"], row["right_id"]])
-                    left, right = payloads.get(row["left_id"]), payloads.get(row["right_id"])
-                    if not left or not right or any(
-                        str(p.get("archived") or "false") == "true" for p in (left, right) if p
-                    ):
+                    member_ids = [str(m) for m in (row.get("member_ids") or [])] or [row["left_id"], row["right_id"]]
+                    payloads = await self.load_payloads(member_ids)
+                    members = [(mid, payloads.get(mid)) for mid in member_ids]
+                    if any(p is None or str(p.get("archived") or "false") == "true" for _, p in members):
                         await self._set_queue(row["id"], "skipped", "archived_or_missing")
                         report["skipped"] += 1
                         continue
                     try:
                         report["llm_calls"] = int(report["llm_calls"]) + 1
-                        result = await self.merge_pair(left, right, left_id=row["left_id"], right_id=row["right_id"])
-                    except Exception as exc:  # LLM/parse failure: keep the pair for a retry, count it
+                        result = await self.merge_group([(mid, p) for mid, p in members])  # type: ignore[list-item]
+                    except Exception as exc:  # LLM/parse failure: keep the cluster for a retry, count it
                         logger.warning("consolidation merge failed for %s: %s", row["fingerprint"][:12], exc)
                         await self._set_queue(row["id"], "failed", f"merge_error: {str(exc)[:160]}", bump_attempts=True)
                         report["failed"] += 1
                         continue
-                    report["processed"] = int(report["processed"]) + 1  # every pair the LLM looked at
+                    report["processed"] = int(report["processed"]) + 1  # every cluster the LLM looked at
                     if result.status == "rejected":
                         await self._set_queue(row["id"], "skipped", f"{result.reason}: missing {','.join(result.missing[:8])}")
                         report["rejected"] += 1
@@ -893,7 +901,7 @@ class ConsolidationService:
                         "distance, signals, signal_kind) VALUES (%s, %s::uuid[], %s, %s, %s::jsonb, %s, %s::uuid, %s, %s::jsonb, %s) "
                         "ON CONFLICT (cluster_key) WHERE status IN ('pending','needs_decision') DO NOTHING RETURNING id",
                         (
-                            row["fingerprint"], [row["left_id"], row["right_id"]], result.content, result.reason,
+                            row["fingerprint"], member_ids, result.content, result.reason,
                             json.dumps(result.conflicts, ensure_ascii=False), result.status, run_id,
                             float(row["distance"]) if row.get("distance") is not None else None,
                             json.dumps(signals, ensure_ascii=False), signal_kind_of(signals),
